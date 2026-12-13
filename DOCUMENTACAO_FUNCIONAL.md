@@ -75,7 +75,7 @@ A pontuação soma as regras (máximo 100). Cada alerta traz a lista de motivos 
 | Excesso de tentativas nas rotas de autenticação | 429 |
 
 ## 7. Persistência
-SQL Server acessado via Entity Framework Core. Tabelas: `users`, `financial_accounts`, `transactions`, `fraud_alerts`, `fraud_alert_reasons`. O esquema é versionado por migrations.
+PostgreSQL acessado via Entity Framework Core. Tabelas: `users`, `financial_accounts`, `transactions`, `fraud_alerts`, `fraud_alert_reasons`. O esquema é versionado por migrations.
 
 ## 8. Limitações
 - **Sem integração real com bancos.** Nesta versão a entrada de dados é CSV. O Open Finance exigiria participação regulada ou integrador contratado, o que está fora do escopo acadêmico.

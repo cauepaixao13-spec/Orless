@@ -3,10 +3,10 @@
 Passos do desafio: 4 (banco externo), 5 (variáveis), 6 (deploy), 7 (validação online).
 Nada aqui foi executado pelo autor deste guia; registre suas próprias evidências (prints, URL, saídas).
 
-## 1. Banco SQL Server (Passo 4)
+## 1. Banco PostgreSQL (Passo 4)
 Duas opções:
-- **Local, para a demonstração:** SQL Server Express (gratuito, instalado direto no Windows, sem Docker). Connection string: `Server=localhost\\SQLEXPRESS;Database=orless;Trusted_Connection=True;TrustServerCertificate=True`.
-- **Nuvem, para o Passo 4 de verdade:** um SQL Server gerenciado. Confira no site do provedor o plano gratuito vigente e seus limites (o Azure SQL Database tem oferta gratuita, sujeita a condições). Nesse caso, a connection string usa `User Id` e `Password` de um usuário próprio, e o banco deve liberar o IP da plataforma de deploy.
+- **Local, para a demonstração:** PostgreSQL Express (gratuito, instalado direto no Windows, sem Docker). Connection string: `Host=localhost;Port=5432;Database=orless;Username=orless;Password=orless_dev`.
+- **Nuvem, para o Passo 4 de verdade:** um PostgreSQL gerenciado. Confira no site do provedor o plano gratuito vigente e seus limites (o Azure SQL Database tem oferta gratuita, sujeita a condições). Nesse caso, a connection string usa `User Id` e `Password` de um usuário próprio, e o banco deve liberar o IP da plataforma de deploy.
 
 Como a API precisa de um banco acessível pela internet para ser avaliada online, a opção de nuvem é a que atende o Passo 4. Use `Database__TrustServerCertificate=true` apenas se o provedor exigir.
 

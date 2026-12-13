@@ -23,7 +23,7 @@ Regra de ouro: **diga o que o projeto é e o que não é.** A banca costuma valo
 
 **5. Demonstração (3 min).** Roteiro abaixo.
 
-**6. Arquitetura (45 s).** Angular, ASP.NET Core 10, SQL Server com EF Core. Monólito modular de propósito: microsserviços não se justificam neste estágio. Segurança: JWT, BCrypt, limite de tentativas, só 4 últimos dígitos.
+**6. Arquitetura (45 s).** Angular, ASP.NET Core 10, PostgreSQL com EF Core. Monólito modular de propósito: microsserviços não se justificam neste estágio. Segurança: JWT, BCrypt, limite de tentativas, só 4 últimos dígitos.
 
 **7. Limites e próximos passos (45 s).** Seja direto: sem Open Finance real, detecção posterior ao fato, regras podem errar, e **ninguém provou que o consumidor pagaria**. Próximo passo: testar com 5 a 10 usuários.
 
@@ -45,7 +45,7 @@ Regra de ouro: **diga o que o projeto é e o que não é.** A banca costuma valo
 - **Por que não usar machine learning?** Poucos dados rotulados e necessidade de explicar cada alerta. É evolução futura.
 - **E a LGPD?** Minimização (4 últimos dígitos, sem CVV/senha), isolamento por usuário, exclusão de conta e dados. Não faço afirmação jurídica definitiva: precisaria de parecer.
 - **Os dados da demonstração são reais?** Não. O extrato é fictício.
-- **Como foi o deploy?** Docker, banco SQL Server, variáveis de ambiente fora do repositório, migrations versionadas.
+- **Como foi o deploy?** Docker, banco PostgreSQL, variáveis de ambiente fora do repositório, migrations versionadas.
 - **O que faria com mais tempo?** Open Finance por integrador, notificações, ajuste das regras com dados reais, testes com usuários.
 
 ## O que NÃO dizer

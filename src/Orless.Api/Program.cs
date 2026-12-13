@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Orless.Api.Auth;
 using Orless.Api.Data;
+using Orless.Api.Infrastructure;
 using Orless.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,19 +17,11 @@ var port = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(port))
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
-// ---------- Banco de dados (SQL Server) ----------
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
-    throw new InvalidOperationException(
-        "ConnectionStrings:DefaultConnection não configurada. Defina ConnectionStrings__DefaultConnection.");
-
-if (builder.Configuration.GetValue<bool>("Database:TrustServerCertificate"))
-{
-    // Só para bancos com certificado não confiável (ex.: SQL Server Express local).
-    var csb = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionString) { TrustServerCertificate = true };
-    connectionString = csb.ConnectionString;
-}
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
+// ---------- Banco de dados (PostgreSQL) ----------
+var connectionString = ConnectionStringHelper.Resolve(
+    builder.Configuration.GetConnectionString("DefaultConnection"),
+    builder.Configuration.GetValue<bool>("Database:TrustServerCertificate"));
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
 // ---------- JWT ----------
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();

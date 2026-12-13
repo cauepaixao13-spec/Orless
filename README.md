@@ -13,7 +13,7 @@ Plataforma de segurança financeira pessoal que ajuda o consumidor a **identific
 ## Tecnologias
 - C# e **ASP.NET Core 10** (Web API, controllers)
 - **Entity Framework Core 10** com migrations
-- **SQL Server** (Microsoft.EntityFrameworkCore.SqlServer)
+- **PostgreSQL** (Npgsql)
 - **Angular 22** + TypeScript (frontend em `web/`)
 - Autenticação **JWT**, senhas com **BCrypt**
 - Swagger (Swashbuckle) para documentação e testes da API
@@ -28,7 +28,7 @@ Plataforma de segurança financeira pessoal que ajuda o consumidor a **identific
 
 ## Pré-requisitos
 - .NET SDK 10
-- SQL Server Express (gratuito, instalado direto no Windows) ou um SQL Server acessível
+- PostgreSQL local (instalador oficial, sem Docker) ou um PostgreSQL na nuvem
 - Ferramenta do EF Core: `dotnet tool install --global dotnet-ef`
 
 ## Executando localmente
@@ -37,7 +37,7 @@ git clone <URL_DO_REPOSITORIO> && cd Orless
 
 cd src/Orless.Api
 dotnet user-secrets init
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost\\SQLEXPRESS;Database=orless;Trusted_Connection=True;TrustServerCertificate=True"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=orless;Username=orless;Password=orless_dev"
 dotnet user-secrets set "Jwt:Key" "<chave-aleatoria-com-32-ou-mais-caracteres>"
 
 dotnet ef database update                 # aplica as migrations
@@ -52,11 +52,11 @@ Veja `.env.example`. Em produção, defina no painel da plataforma de deploy (nu
 
 | Variável | Descrição |
 |---|---|
-| `ConnectionStrings__DefaultConnection` | Connection string do SQL Server (ex.: `Server=...;Database=...;User Id=...;Password=...;TrustServerCertificate=True`) |
+| `ConnectionStrings__DefaultConnection` | Connection string do PostgreSQL (formato Npgsql `Host=...;Database=...` ou URL `postgresql://...`) |
 | `Jwt__Key` | Chave secreta do JWT (mínimo 32 caracteres) |
 | `Jwt__Issuer` / `Jwt__Audience` | Emissor e público do token (padrão `Orless` / `Orless.Client`) |
 | `Cors__Origins__0` | Origem permitida do frontend |
-| `Database__TrustServerCertificate` | `true` só se o banco usar certificado não confiável (ex.: SQL Server Express local) |
+| `Database__TrustServerCertificate` | `true` só se o servidor usar certificado não confiável |
 | `Database__MigrateOnStartup` | `true` aplica migrations ao iniciar |
 | `PORT` | Porta de escuta (definida pela plataforma de deploy) |
 

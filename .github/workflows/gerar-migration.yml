@@ -1,0 +1,27 @@
+name: Gerar migration (manual)
+
+# Rode manualmente em Actions → "Gerar migration (manual)" → Run workflow.
+# Gera a pasta Migrations com o EF Core e a disponibiliza como artefato "migrations".
+on:
+  workflow_dispatch:
+
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Instalar dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version 10.0.16
+      - name: Restaurar e compilar
+        run: dotnet restore src/Orless.Api/Orless.Api.csproj && dotnet build src/Orless.Api/Orless.Api.csproj --no-restore
+      - name: Gerar migration InitialCreate
+        working-directory: src/Orless.Api
+        run: dotnet ef migrations add InitialCreate
+      - name: Enviar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: migrations
+          path: src/Orless.Api/Migrations
