@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Orless.Api/Orless.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Orless.Tests/Orless.Tests.csproj" />
+  </Folder>
+</Solution>

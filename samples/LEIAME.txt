@@ -1,0 +1,9 @@
+extrato_demo.csv — extrato FICTÍCIO (nenhum dado real) para a demonstração do OR-.
+Formato: data;descricao;valor  | valor negativo = saída.
+
+Padrões plantados de propósito (para o motor de regras da Etapa 5 encontrar):
+  03/12/2026 02:47  ELETRONICOS GLOBAL SHOP   -4.890,00   valor muito acima do padrão + horário incomum
+  06/12/2026 23:10-23:16  PAYSVC TESTE (5x)  valores de R$ 1 a R$ 3 em poucos minutos (teste de cartão)
+  08/12/2026 11:05 e 11:09  INTL MARKETPLACE LTD USD  -1.250,00 duas vezes (cobrança repetida, internacional)
+  09/12/2026 03:12  SAQUE INTERNACIONAL       -2.000,00   saque alto de madrugada
+Tudo o mais segue um padrão de consumo comum. Um alerta é um indício a ser verificado, não confirmação de fraude.
