@@ -1,13 +1,14 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { Logo } from './logo';
 
 @Component({
   selector: 'app-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Logo],
   template: `
     <header class="topbar">
-      <a class="brand" routerLink="/dashboard" aria-label="OR- início">OR<span>-</span></a>
+      <a class="brand" routerLink="/dashboard" aria-label="OR- início"><app-logo [size]="30" /></a>
       <nav aria-label="Principal">
         <a routerLink="/dashboard" routerLinkActive="active">Resumo</a>
         <a routerLink="/accounts" routerLinkActive="active">Contas</a>

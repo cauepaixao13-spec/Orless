@@ -3,14 +3,16 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/errors';
+import { Logo } from '../shared/logo';
 
 @Component({
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, Logo],
   template: `
     <main class="auth-wrap">
       <section class="card auth-card">
-        <h1 class="brand big">OR<span>-</span></h1>
+        <div class="login-logo"><app-logo [size]="56" /></div>
+        <p class="tagline">Sua segurança financeira, sempre com você.</p>
         <p class="muted">Veja o que há de estranho no seu extrato e saiba o que fazer.</p>
 
         <div class="tabs" role="tablist">
