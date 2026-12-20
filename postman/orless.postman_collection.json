@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "OR- (Orless) API",
+    "name": "ORLESS API v2",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Execute em ordem. Defina baseUrl (ex.: http://localhost:5000 ou a URL online). No item de importação, selecione o arquivo samples/extrato_demo.csv."
+    "description": "Execute em ordem. Defina baseUrl. Nos itens de importação, selecione samples/extrato_demo.csv."
   },
   "item": [
     {
@@ -30,6 +30,39 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Política de privacidade (pública)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/privacy/policy",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "privacy",
+            "policy"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('arquivo não é armazenado', () => pm.expect(pm.response.json().notStored.join(' ')).to.include('CSV/OFX'));"
             ]
           }
         }
@@ -70,7 +103,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('201 ou 409 (já cadastrado)', () => pm.expect([201,409]).to.include(pm.response.code));",
+              "pm.test('201 ou 409', () => pm.expect([201,409]).to.include(pm.response.code));",
               "if (pm.response.code === 201) { pm.collectionVariables.set('token', pm.response.json().token); }"
             ]
           }
@@ -120,7 +153,38 @@
       ]
     },
     {
-      "name": "Me (protegido)",
+      "name": "Sem token deve dar 401",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboard",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboard"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cabeçalhos de segurança",
       "request": {
         "method": "GET",
         "header": [],
@@ -152,45 +216,16 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('nosniff', () => pm.response.to.have.header('X-Content-Type-Options','nosniff'));",
+              "pm.test('no-store', () => pm.response.to.have.header('Cache-Control','no-store'));"
             ]
           }
         }
       ]
     },
     {
-      "name": "Sem token deve dar 401",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/accounts",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "accounts"
-          ]
-        },
-        "auth": {
-          "type": "noauth"
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status 401', () => pm.response.to.have.status(401));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Criar conta",
+      "name": "Cadastrar conta manual",
       "request": {
         "method": "POST",
         "header": [
@@ -238,50 +273,12 @@
       ]
     },
     {
-      "name": "Listar contas",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/accounts",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "accounts"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
-            ]
-          }
-        }
-      ]
-    },
-    {
       "name": "Importar extrato demo (selecione samples/extrato_demo.csv)",
       "request": {
         "method": "POST",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/accounts/{{accountId}}/transactions/import",
+          "raw": "{{baseUrl}}/api/accounts/{{accountId}}/import",
           "host": [
             "{{baseUrl}}"
           ],
@@ -289,7 +286,6 @@
             "api",
             "accounts",
             "{{accountId}}",
-            "transactions",
             "import"
           ]
         },
@@ -321,69 +317,21 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));",
-              "pm.test('85 importadas na primeira vez', () => pm.expect(pm.response.json().imported + pm.response.json().duplicates).to.eql(85));"
+              "const r = pm.response.json();",
+              "pm.test('arquivo não foi armazenado', () => pm.expect(r.fileStored).to.eql(false));",
+              "pm.test('7 alertas esperados no extrato demo', () => pm.expect(r.alertsCreated + r.alertsAlreadyKnown).to.eql(7));"
             ]
           }
         }
       ]
     },
     {
-      "name": "Listar transações",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/accounts/{{accountId}}/transactions?page=1&pageSize=20",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "accounts",
-            "{{accountId}}",
-            "transactions"
-          ],
-          "query": [
-            {
-              "key": "page",
-              "value": "1"
-            },
-            {
-              "key": "pageSize",
-              "value": "20"
-            }
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Executar análise",
+      "name": "Reimportar não duplica alertas",
       "request": {
         "method": "POST",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/accounts/{{accountId}}/analyze",
+          "raw": "{{baseUrl}}/api/accounts/{{accountId}}/import?learn=false",
           "host": [
             "{{baseUrl}}"
           ],
@@ -391,7 +339,13 @@
             "api",
             "accounts",
             "{{accountId}}",
-            "analyze"
+            "import"
+          ],
+          "query": [
+            {
+              "key": "learn",
+              "value": "false"
+            }
           ]
         },
         "auth": {
@@ -401,6 +355,16 @@
               "key": "token",
               "value": "{{token}}",
               "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "samples/extrato_demo.csv"
             }
           ]
         }
@@ -412,14 +376,14 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));",
-              "pm.test('5 alertas em aberto', () => pm.expect(pm.response.json().openAlerts).to.eql(5));"
+              "pm.test('nenhum alerta novo', () => pm.expect(pm.response.json().alertsCreated).to.eql(0));"
             ]
           }
         }
       ]
     },
     {
-      "name": "Listar alertas",
+      "name": "Listar alertas em aberto",
       "request": {
         "method": "GET",
         "header": [],
@@ -457,7 +421,8 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));",
-              "const items = pm.response.json().items; pm.test('há alertas', () => pm.expect(items.length).to.be.above(0));",
+              "const items = pm.response.json().items;",
+              "pm.test('há alertas', () => pm.expect(items.length).to.be.above(0));",
               "pm.collectionVariables.set('alertId', items[0].id);"
             ]
           }
@@ -465,7 +430,7 @@
       ]
     },
     {
-      "name": "Detalhar alerta",
+      "name": "Detalhar alerta (fatores explicados)",
       "request": {
         "method": "GET",
         "header": [],
@@ -497,7 +462,9 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('tem motivos', () => pm.expect(pm.response.json().reasons.length).to.be.above(0));",
+              "pm.test('classificação nunca é fraude confirmada', () => pm.expect(['Anomaly','Suspicion']).to.include(pm.response.json().classification));"
             ]
           }
         }
@@ -544,7 +511,7 @@
       ]
     },
     {
-      "name": "Marcar alerta como contestado",
+      "name": "Reconhecer alerta (aprendizado)",
       "request": {
         "method": "PATCH",
         "header": [
@@ -577,7 +544,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"status\": \"Disputed\"\n}"
+          "raw": "{\n  \"status\": \"Recognized\"\n}"
         }
       },
       "event": [
@@ -593,7 +560,186 @@
       ]
     },
     {
-      "name": "Dashboard",
+      "name": "Instituições disponíveis",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections/institutions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections",
+            "institutions"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('provedor demo marcado como simulado', () => pm.expect(pm.response.json().some(g => g.isDemo)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Criar conexão (provedor SIMULADO)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"providerCode\": \"demo\",\n  \"institutionCode\": \"demo-banco-azul\",\n  \"permissions\": []\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 201', () => pm.response.to.have.status(201));",
+              "const c = pm.response.json();",
+              "pm.test('ativa e marcada como simulada', () => { pm.expect(c.status).to.eql('Active'); pm.expect(c.isDemo).to.eql(true); });",
+              "pm.collectionVariables.set('connectionId', c.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Provedor indisponível (falha simulada)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"providerCode\": \"demo\",\n  \"institutionCode\": \"demo-indisponivel\",\n  \"permissions\": []\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 201', () => pm.response.to.have.status(201));",
+              "pm.test('estado de provedor indisponível', () => pm.expect(pm.response.json().status).to.eql('ProviderUnavailable'));",
+              "pm.collectionVariables.set('failedConnectionId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sincronizar conexão",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections/{{connectionId}}/sync",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections",
+            "{{connectionId}}",
+            "sync"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Painel",
       "request": {
         "method": "GET",
         "header": [],
@@ -625,29 +771,37 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));",
-              "pm.test('indicador presente', () => pm.expect(pm.response.json().indicator).to.be.a('string'));"
+              "pm.test('indica dados simulados', () => pm.expect(pm.response.json().hasDemoData).to.eql(true));"
             ]
           }
         }
       ]
     },
     {
-      "name": "Orientações gerais (público)",
+      "name": "Exportar meus dados",
       "request": {
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/guidance",
+          "raw": "{{baseUrl}}/api/privacy/export",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
-            "guidance"
+            "privacy",
+            "export"
           ]
         },
         "auth": {
-          "type": "noauth"
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
         }
       },
       "event": [
@@ -656,14 +810,144 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('sem extrato no export', () => pm.expect(JSON.stringify(pm.response.json())).to.not.include('transactions'));"
             ]
           }
         }
       ]
     },
     {
-      "name": "Excluir conta (limpeza)",
+      "name": "Apagar alertas e perfis",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/privacy/data",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "privacy",
+            "data"
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Desconectar (revoga e apaga)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections/{{connectionId}}?deleteData=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections",
+            "{{connectionId}}"
+          ],
+          "query": [
+            {
+              "key": "deleteData",
+              "value": "true"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Remover conexão que falhou",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/connections/{{failedConnectionId}}?deleteData=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "connections",
+            "{{failedConnectionId}}"
+          ],
+          "query": [
+            {
+              "key": "deleteData",
+              "value": "true"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Excluir conta manual",
       "request": {
         "method": "DELETE",
         "header": [],
@@ -717,6 +1001,14 @@
     },
     {
       "key": "alertId",
+      "value": ""
+    },
+    {
+      "key": "connectionId",
+      "value": ""
+    },
+    {
+      "key": "failedConnectionId",
       "value": ""
     }
   ]

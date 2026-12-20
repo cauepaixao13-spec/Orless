@@ -12,16 +12,17 @@ namespace Orless.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/alerts")]
-public class AlertsController(AppDbContext db) : ControllerBase
+public class AlertsController(AppDbContext db, AuditService audit) : ControllerBase
 {
-    /// <summary>Lista alertas do usuário, do maior para o menor risco. Filtros: accountId, level, status.</summary>
+    /// <summary>Alertas do usuário, do maior para o menor risco. Filtros: accountId, level, classification, status.</summary>
     [HttpGet]
     public async Task<ActionResult<PagedResult<AlertResponse>>> List(
         [FromQuery] Guid? accountId = null,
         [FromQuery] RiskLevel? level = null,
+        [FromQuery] AlertClass? classification = null,
         [FromQuery] AlertStatus? status = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20,
+        [FromQuery] int pageSize = 10,
         CancellationToken ct = default)
     {
         var userId = User.GetUserId();
@@ -31,11 +32,12 @@ public class AlertsController(AppDbContext db) : ControllerBase
         var query = db.Alerts.AsNoTracking().Where(a => a.Account.UserId == userId);
         if (accountId is not null) query = query.Where(a => a.AccountId == accountId);
         if (level is not null) query = query.Where(a => a.Level == level);
+        if (classification is not null) query = query.Where(a => a.Classification == classification);
         if (status is not null) query = query.Where(a => a.Status == status);
 
         var total = await query.CountAsync(ct);
         var items = await query
-            .OrderByDescending(a => a.Score).ThenByDescending(a => a.Transaction.OccurredAt).ThenBy(a => a.Id)
+            .OrderByDescending(a => a.Score).ThenByDescending(a => a.OccurredAt).ThenBy(a => a.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .ToResponse()
             .ToListAsync(ct);
@@ -43,7 +45,6 @@ public class AlertsController(AppDbContext db) : ControllerBase
         return Ok(new PagedResult<AlertResponse>(items, page, pageSize, total));
     }
 
-    /// <summary>Detalha um alerta, com os motivos que o geraram.</summary>
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<AlertResponse>> Get(Guid id, CancellationToken ct)
     {
@@ -56,7 +57,10 @@ public class AlertsController(AppDbContext db) : ControllerBase
         return alert is null ? NotFound() : Ok(alert);
     }
 
-    /// <summary>Marca o alerta como Open, Recognized (reconheço) ou Disputed (contestei).</summary>
+    /// <summary>
+    /// Open / Recognized (reconheço) / Disputed (contestei) / ConfirmedFraud (o usuário informa que a fraude foi confirmada).
+    /// Reconhecer um estabelecimento ensina o motor a reduzir o risco das próximas ocorrências dele nesta conta.
+    /// </summary>
     [HttpPatch("{id:guid}/status")]
     public async Task<ActionResult<AlertResponse>> UpdateStatus(Guid id, UpdateAlertStatusRequest request, CancellationToken ct)
     {
@@ -66,7 +70,20 @@ public class AlertsController(AppDbContext db) : ControllerBase
 
         alert.Status = request.Status;
         alert.UpdatedAt = DateTime.UtcNow;
+
+        var trusted = await db.TrustedMerchants.FirstOrDefaultAsync(t => t.AccountId == alert.AccountId && t.MerchantHash == alert.MerchantHash, ct);
+        if (request.Status == AlertStatus.Recognized)
+        {
+            if (trusted is null)
+                db.TrustedMerchants.Add(new TrustedMerchant { AccountId = alert.AccountId, MerchantHash = alert.MerchantHash });
+        }
+        else if (trusted is not null)
+        {
+            db.TrustedMerchants.Remove(trusted);
+        }
+
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync(userId, AuditEvents.AlertStatus, request.Status.ToString(), ct: ct);
 
         var response = await db.Alerts.AsNoTracking().Where(a => a.Id == id).ToResponse().FirstAsync(ct);
         return Ok(response);
@@ -77,13 +94,12 @@ public class AlertsController(AppDbContext db) : ControllerBase
     public async Task<ActionResult<GuidanceResponse>> Guidance(Guid id, CancellationToken ct)
     {
         var userId = User.GetUserId();
+        if (!await db.Alerts.AnyAsync(a => a.Id == id && a.Account.UserId == userId, ct)) return NotFound();
+
         var codes = await db.Alerts.AsNoTracking()
             .Where(a => a.Id == id && a.Account.UserId == userId)
             .SelectMany(a => a.Reasons.Select(r => r.RuleCode))
             .ToListAsync(ct);
-
-        if (codes.Count == 0 && !await db.Alerts.AnyAsync(a => a.Id == id && a.Account.UserId == userId, ct))
-            return NotFound();
 
         return Ok(SecurityGuidance.ForAlert(codes));
     }

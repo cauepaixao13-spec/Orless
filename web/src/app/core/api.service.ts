@@ -2,59 +2,61 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { API_URL } from './config';
 import {
-  Account, Alert, AlertStatus, AnalysisSummary, CreateAccountRequest, Dashboard, Guidance,
-  ImportResult, Paged, RiskLevel, Transaction,
+  Account, Alert, AlertClass, AlertStatus, Connection, ConsentEvent, CreateAccountRequest, Dashboard, Guidance,
+  ImportOutcome, InstitutionGroup, Paged, PrivacyPolicy, SyncOutcome,
 } from './models';
 
-export interface AlertFilters {
-  accountId?: string; level?: RiskLevel | ''; status?: AlertStatus | ''; page?: number; pageSize?: number;
-}
+export interface AlertFilters { status?: AlertStatus | ''; classification?: AlertClass | ''; accountId?: string; page?: number; pageSize?: number; }
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly url = (path: string) => `${API_URL}${path}`;
 
+  dashboard() { return this.http.get<Dashboard>(this.url('/api/dashboard')); }
+
+  // contas (importação manual)
   accounts() { return this.http.get<Account[]>(this.url('/api/accounts')); }
-  account(id: string) { return this.http.get<Account>(this.url(`/api/accounts/${id}`)); }
   createAccount(body: CreateAccountRequest) { return this.http.post<Account>(this.url('/api/accounts'), body); }
   deleteAccount(id: string) { return this.http.delete<void>(this.url(`/api/accounts/${id}`)); }
 
-  transactions(accountId: string, page: number, pageSize = 20) {
-    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
-    return this.http.get<Paged<Transaction>>(this.url(`/api/accounts/${accountId}/transactions`), { params });
-  }
-
-  importCsv(accountId: string, file: File) {
+  importFile(accountId: string, file: File, learn: boolean) {
     const form = new FormData();
     form.append('file', file);
-    return this.http.post<ImportResult>(this.url(`/api/accounts/${accountId}/transactions/import`), form);
+    return this.http.post<ImportOutcome>(this.url(`/api/accounts/${accountId}/import`), form, { params: new HttpParams().set('learn', learn) });
   }
 
-  analyze(accountId: string) {
-    return this.http.post<AnalysisSummary>(this.url(`/api/accounts/${accountId}/analyze`), {});
+  // conexões
+  institutions() { return this.http.get<InstitutionGroup[]>(this.url('/api/connections/institutions')); }
+  connections() { return this.http.get<Connection[]>(this.url('/api/connections')); }
+  createConnection(providerCode: string, institutionCode: string, permissions: string[]) {
+    return this.http.post<Connection>(this.url('/api/connections'), { providerCode, institutionCode, permissions });
   }
+  syncConnection(id: string) { return this.http.post<SyncOutcome>(this.url(`/api/connections/${id}/sync`), {}); }
+  revokeConnection(id: string, deleteData: boolean) {
+    return this.http.delete<void>(this.url(`/api/connections/${id}`), { params: new HttpParams().set('deleteData', deleteData) });
+  }
+  connectionEvents(id: string) { return this.http.get<ConsentEvent[]>(this.url(`/api/connections/${id}/events`)); }
 
-  alerts(filters: AlertFilters) {
-    let params = new HttpParams().set('page', filters.page ?? 1).set('pageSize', filters.pageSize ?? 10);
-    if (filters.accountId) params = params.set('accountId', filters.accountId);
-    if (filters.level) params = params.set('level', filters.level);
-    if (filters.status) params = params.set('status', filters.status);
+  // alertas
+  alerts(f: AlertFilters) {
+    let params = new HttpParams().set('page', f.page ?? 1).set('pageSize', f.pageSize ?? 8);
+    if (f.status) params = params.set('status', f.status);
+    if (f.classification) params = params.set('classification', f.classification);
+    if (f.accountId) params = params.set('accountId', f.accountId);
     return this.http.get<Paged<Alert>>(this.url('/api/alerts'), { params });
   }
-
   alert(id: string) { return this.http.get<Alert>(this.url(`/api/alerts/${id}`)); }
-
-  setAlertStatus(id: string, status: AlertStatus) {
-    return this.http.patch<Alert>(this.url(`/api/alerts/${id}/status`), { status });
-  }
-
+  setAlertStatus(id: string, status: AlertStatus) { return this.http.patch<Alert>(this.url(`/api/alerts/${id}/status`), { status }); }
   alertGuidance(id: string) { return this.http.get<Guidance>(this.url(`/api/alerts/${id}/guidance`)); }
   guidance() { return this.http.get<Guidance>(this.url('/api/guidance')); }
 
-  dashboard(accountId?: string) {
-    let params = new HttpParams();
-    if (accountId) params = params.set('accountId', accountId);
-    return this.http.get<Dashboard>(this.url('/api/dashboard'), { params });
+  // privacidade e segurança
+  privacyPolicy() { return this.http.get<PrivacyPolicy>(this.url('/api/privacy/policy')); }
+  exportData() { return this.http.get<unknown>(this.url('/api/privacy/export')); }
+  deleteDerivedData() { return this.http.delete<void>(this.url('/api/privacy/data')); }
+  deleteAccountWithPassword(password: string) { return this.http.request<void>('DELETE', this.url('/api/privacy/account'), { body: { password } }); }
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.http.post<void>(this.url('/api/auth/change-password'), { currentPassword, newPassword });
   }
 }

@@ -1,0 +1,116 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Orless.Api.Auth;
+using Orless.Api.Contracts;
+using Orless.Api.Data;
+using Orless.Api.Domain;
+using Orless.Api.Providers;
+using Orless.Api.Services;
+
+namespace Orless.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/connections")]
+public class ConnectionsController(AppDbContext db, FinancialProviderRegistry registry, ConnectionService connections) : ControllerBase
+{
+    /// <summary>Provedores e instituições disponíveis. Provedores de demonstração vêm marcados como simulados.</summary>
+    [HttpGet("institutions")]
+    public async Task<ActionResult<IReadOnlyList<InstitutionGroup>>> Institutions(CancellationToken ct)
+    {
+        var groups = new List<InstitutionGroup>();
+        foreach (var provider in registry.All)
+        {
+            var result = await provider.ListInstitutionsAsync(ct);
+            var items = result.Ok
+                ? result.Value!.Select(i => new InstitutionItem(i.Code, i.Name, i.IsDemo)).ToList()
+                : [];
+            groups.Add(new InstitutionGroup(provider.Code, provider.DisplayName, provider.IsDemo, items));
+        }
+        return Ok(groups);
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ConnectionResponse>>> List(CancellationToken ct)
+    {
+        await connections.ExpireDueAsync(ct);
+        var userId = User.GetUserId();
+        var items = await Query(userId).OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
+        return Ok(items);
+    }
+
+    /// <summary>Cria a conexão (consentimento) e faz a primeira sincronização. Se o provedor falhar, a conexão é registrada com o motivo.</summary>
+    [HttpPost]
+    [EnableRateLimiting("heavy")]
+    [ProducesResponseType(typeof(ConnectionResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> Create(CreateConnectionRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        var (connection, error) = await connections.CreateAsync(userId, request.ProviderCode, request.InstitutionCode,
+            request.Permissions ?? [], ct);
+
+        if (connection is null)
+            return BadRequest(new ProblemDetails { Title = error, Status = 400 });
+
+        if (connection.Status == ConnectionStatus.Active)
+            await connections.SyncAsync(connection, ct);
+
+        var response = await Query(userId).FirstAsync(c => c.Id == connection.Id, ct);
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    /// <summary>Sincronização incremental: só processa o que é posterior ao que já foi analisado.</summary>
+    [HttpPost("{id:guid}/sync")]
+    [EnableRateLimiting("heavy")]
+    [ProducesResponseType(typeof(SyncOutcome), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Sync(Guid id, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        var connection = await db.Connections.FirstOrDefaultAsync(c => c.Id == id && c.UserId == userId, ct);
+        if (connection is null) return NotFound();
+
+        try
+        {
+            return Ok(await connections.SyncAsync(connection, ct));
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new ProblemDetails { Title = "Outra sincronização estava em andamento. Tente novamente.", Status = 409 });
+        }
+    }
+
+    /// <summary>Revoga o consentimento. Com deleteData=true, também apaga contas, perfis e alertas gerados por esta conexão.</summary>
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Revoke(Guid id, [FromQuery] bool deleteData = true, CancellationToken ct = default)
+    {
+        var userId = User.GetUserId();
+        var connection = await db.Connections.FirstOrDefaultAsync(c => c.Id == id && c.UserId == userId, ct);
+        if (connection is null) return NotFound();
+
+        await connections.RevokeAsync(connection, deleteData, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:guid}/events")]
+    public async Task<ActionResult<IReadOnlyList<ConsentEventResponse>>> Events(Guid id, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (!await db.Connections.AnyAsync(c => c.Id == id && c.UserId == userId, ct)) return NotFound();
+
+        var events = await db.ConsentEvents.AsNoTracking()
+            .Where(e => e.ConnectionId == id && e.UserId == userId)
+            .OrderByDescending(e => e.CreatedAt)
+            .Select(e => new ConsentEventResponse(e.Type, e.Detail, e.CreatedAt))
+            .ToListAsync(ct);
+        return Ok(events);
+    }
+
+    private IQueryable<ConnectionResponse> Query(Guid userId) =>
+        db.Connections.AsNoTracking().Where(c => c.UserId == userId).Select(c => new ConnectionResponse(
+            c.Id, c.ProviderCode, c.InstitutionName, c.Status, c.IsDemo, c.Permissions, c.ConsentExpiresAt, c.LastSyncAt,
+            c.LastSyncStatus, c.LastError, c.CreatedAt, c.RevokedAt,
+            c.Accounts.Select(a => new ConnectionAccount(a.Id, a.Name, a.Type)).ToList()));
+}

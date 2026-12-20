@@ -23,6 +23,21 @@ public class LoginRequest
     public string Password { get; set; } = string.Empty;
 }
 
+public class ChangePasswordRequest
+{
+    [Required]
+    public string CurrentPassword { get; set; } = string.Empty;
+
+    [Required, StringLength(72, MinimumLength = 8)]
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class DeleteAccountRequest
+{
+    [Required]
+    public string Password { get; set; } = string.Empty;
+}
+
 public record AuthResponse(string Token, DateTime ExpiresAt, string Name, string Email);
 
 public record MeResponse(string Id, string Name, string Email);

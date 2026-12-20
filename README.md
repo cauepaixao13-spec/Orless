@@ -1,136 +1,127 @@
-# OR- (Orless)
+# ORLESS
 
-Plataforma de segurança financeira pessoal que ajuda o consumidor a **identificar possíveis fraudes em movimentações de cartão**, explica o motivo de cada alerta e orienta o que fazer. Projeto acadêmico (SENAI Bahia) desenvolvido como MVP.
+Plataforma independente de **monitoramento inteligente de movimentações financeiras**: identifica transações potencialmente
+suspeitas, analisa o comportamento individual do usuário e apresenta **alertas explicáveis**, sem se tornar um repositório de extratos.
 
-> **Importante:** o OR- aponta *indícios*. Uma pontuação de risco **não confirma fraude**; a confirmação e a contestação são feitas com o banco ou emissor do cartão. Esta é uma demonstração acadêmica, não um produto financeiro pronto para operar comercialmente.
+> **O ORLESS aponta indícios; nunca afirma que algo é fraude.** "Anomalia" e "suspeita" são classificações do motor;
+> "fraude confirmada" só existe como status informado pelo próprio usuário (por exemplo, depois de o banco confirmar).
+> Projeto acadêmico em evolução, **não pronto para produção** (ver `docs/SEGURANCA.md`).
 
-## Acesso online
-- API: `<URL_DA_API>`
-- Swagger: `<URL_DA_API>/swagger`
-- Health check: `<URL_DA_API>/health`
-- Repositório: `<URL_DO_REPOSITORIO>`
+## Estado real do projeto
 
-## Tecnologias
-- C# e **ASP.NET Core 10** (Web API, controllers)
-- **Entity Framework Core 10** com migrations
-- **PostgreSQL** (Npgsql)
-- **Angular 22** + TypeScript (frontend em `web/`)
-- Autenticação **JWT**, senhas com **BCrypt**
-- Swagger (Swashbuckle) para documentação e testes da API
-- xUnit para testes automatizados
-- Docker (deploy) e Git/GitHub
+| Item | Situação |
+|---|---|
+| Motor de risco explicável (10 regras), perfil agregado, importação CSV/OFX | Implementado e testado (60 testes automatizados) |
+| Privacidade por design (sem tabela de transações, arquivos descartados, retenção, exportar/excluir) | Implementado |
+| Camada de provedores de Open Finance (interface, conexões, consentimento, expiração, revogação, falhas) | Implementada |
+| **Integração com Open Finance real** | **Não existe.** Depende de parceria habilitada (`docs/OPEN_FINANCE.md`) |
+| Provedor de demonstração | **Dados simulados**, identificados como tal em toda a interface |
+| MFA, testes de intrusão, notificações, aplicativo móvel | Planejados, não implementados |
 
-## Como funciona (resumo)
-1. O usuário se cadastra e cria uma conta/cartão (somente nome, instituição e 4 últimos dígitos).
-2. Importa um extrato **CSV** (nesta versão, sem integração real com bancos).
-3. O **motor de regras determinísticas** analisa as saídas e gera alertas explicáveis.
-4. O usuário vê o resumo no dashboard, marca alertas como *reconhecido* ou *contestado* e recebe orientações de segurança.
+## Arquitetura
 
-## Pré-requisitos
-- .NET SDK 10
-- PostgreSQL local (instalador oficial, sem Docker) ou um PostgreSQL na nuvem
-- Ferramenta do EF Core: `dotnet tool install --global dotnet-ef`
+```
+Angular (Vercel)  ──HTTPS/JWT──▶  ASP.NET Core 10 (Render)  ──EF Core──▶  PostgreSQL (Supabase)
+                                      │
+            ┌─────────────────────────┼───────────────────────────┐
+            ▼                         ▼                           ▼
+   Importação CSV/OFX         Conexões e consentimentos      Motor de risco
+   (em memória, descartada)   IFinancialProvider ──▶ provedor simulado   (regras + perfil agregado)
+                                      │
+                      Serviço de retenção (alertas e logs vencidos, consentimentos expirados)
+```
+
+- **Monólito modular** (Auth, Importing, Providers, Risk, Services, Controllers, Contracts, Domain, Data).
+- O motor recebe o perfil por parâmetro, então pode ser complementado por um modelo estatístico/ML no futuro sem mudar o resto.
+
+## Privacidade (resumo; detalhes em `docs/PRIVACIDADE.md`)
+
+- Não pede nem guarda senha bancária, CVV ou número completo de cartão.
+- **Não existe tabela de transações.** Persistem: perfil agregado (histogramas, contagens, hashes), alertas com metadados mínimos e dados de cadastro.
+- Arquivos CSV/OFX são processados em memória e **descartados** (`fileStored: false`).
+- Retenção: alertas 90 dias (180 se contestados), logs 180 dias, configurável.
+- O usuário exporta seus dados, apaga alertas/perfis, revoga consentimentos e exclui a conta.
+
+## Motor de risco
+
+Cada regra soma pontos (máximo 100); alerta a partir de **40**; **suspeita** a partir de **70**, caso contrário **anomalia**.
+
+| Regra | Pontos | Ideia |
+|---|---|---|
+| Valor fora do padrão | 45–55 | Acima de Q3 + 3×IQR do perfil (mínimo R$ 500) |
+| Horário incomum | 20 | Saída ≥ R$ 100 de madrugada, rara no perfil |
+| Sequência de compras | 40 | 4+ saídas com ≤ 10 min entre si |
+| Teste de cartão | 35 | Em sequência, 3+ compras de até R$ 5 |
+| Cobrança repetida | 30 | Mesmo valor e estabelecimento em ≤ 30 min |
+| Possível internacional | 15 | Descrição sugere compra no exterior |
+| Estabelecimento novo | 30 | Compra ≥ R$ 300 e acima do típico, sem histórico |
+| Destino de transferência novo | 35 | Pix/TED ≥ R$ 500 para destino desconhecido |
+| Cobrança recorrente diferente | 45 | Assinatura com valor ≥ 30% diferente do habitual |
+| Estabelecimento reconhecido | −40 | O usuário já reconheceu antes (aprendizado) |
+
+Cada alerta mostra a pontuação, a classificação, os fatores com seus pontos, uma explicação em linguagem simples e orientações.
 
 ## Executando localmente
-```bash
-git clone <URL_DO_REPOSITORIO> && cd Orless
 
+Pré-requisitos: .NET SDK 10, Node 22 e um PostgreSQL acessível (instalado localmente ou na nuvem).
+
+```
 cd src/Orless.Api
 dotnet user-secrets init
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=orless;Username=orless;Password=orless_dev"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=orless;Username=postgres;Password=SUA_SENHA"
 dotnet user-secrets set "Jwt:Key" "<chave-aleatoria-com-32-ou-mais-caracteres>"
+dotnet ef database update      # aplica as migrations
+dotnet run                     # http://localhost:5000/swagger
 
-dotnet ef database update                 # aplica as migrations
-dotnet run
-```
-A API sobe em `http://localhost:5000` e abre o Swagger (`/swagger`). Use esse endereço em `web/public/config.js`.
-
-> Não defina `Database__MigrateOnStartup=true` localmente ao gerar migrations: o `dotnet ef` executa o início da aplicação.
-
-## Configuração (variáveis de ambiente)
-Veja `.env.example`. Em produção, defina no painel da plataforma de deploy (nunca no repositório):
-
-| Variável | Descrição |
-|---|---|
-| `ConnectionStrings__DefaultConnection` | Connection string do PostgreSQL (formato Npgsql `Host=...;Database=...` ou URL `postgresql://...`) |
-| `Jwt__Key` | Chave secreta do JWT (mínimo 32 caracteres) |
-| `Jwt__Issuer` / `Jwt__Audience` | Emissor e público do token (padrão `Orless` / `Orless.Client`) |
-| `Cors__Origins__0` | Origem permitida do frontend |
-| `Database__TrustServerCertificate` | `true` só se o servidor usar certificado não confiável |
-| `Database__MigrateOnStartup` | `true` aplica migrations ao iniciar |
-| `PORT` | Porta de escuta (definida pela plataforma de deploy) |
-
-## Frontend
-```bash
-cd web
+cd ../../web
 npm install
-# edite public/config.js com a URL da API
-npm start        # http://localhost:4200
+npm start                      # http://localhost:4200  (aponte web/public/config.js para a API)
 ```
-Detalhes em `web/README.md`.
 
-## Testes
-```bash
-dotnet test
-```
-Cobrem o parser de CSV, o motor de risco e a leitura do extrato de demonstração (`samples/extrato_demo.csv`).
+## Variáveis de configuração
 
-## Endpoints da API
-Rotas marcadas com 🔒 exigem `Authorization: Bearer <token>`.
+Veja `.env.example`. Principais: `ConnectionStrings__DefaultConnection`, `Jwt__Key` (mín. 32 caracteres), `Cors__Origins__N`,
+`Database__MigrateOnStartup`, `Providers__Demo__Enabled`, `Retention__*`, `Swagger__Enabled`.
+
+## Endpoints
+
+🔒 = exige `Authorization: Bearer <token>`.
 
 | Método | Rota | Descrição |
 |---|---|---|
-| POST | `/api/auth/register` | Cadastra usuário e devolve token |
-| POST | `/api/auth/login` | Autentica e devolve token JWT |
-| GET 🔒 | `/api/auth/me` | Dados do usuário autenticado |
-| GET 🔒 | `/api/accounts` | Lista contas/cartões do usuário |
-| POST 🔒 | `/api/accounts` | Cadastra conta/cartão |
-| GET 🔒 | `/api/accounts/{id}` | Detalha uma conta |
-| DELETE 🔒 | `/api/accounts/{id}` | Remove conta e suas transações |
-| GET 🔒 | `/api/accounts/{id}/transactions` | Lista transações (paginação; filtros `from`, `to`) |
-| POST 🔒 | `/api/accounts/{id}/transactions/import` | Importa extrato CSV (`multipart/form-data`, campo `file`) |
-| POST 🔒 | `/api/accounts/{id}/analyze` | Executa o motor de risco e atualiza os alertas |
-| GET 🔒 | `/api/alerts` | Lista alertas (filtros `accountId`, `level`, `status`; paginação) |
-| GET 🔒 | `/api/alerts/{id}` | Detalha um alerta com seus motivos |
-| PATCH 🔒 | `/api/alerts/{id}/status` | Marca como `Open`, `Recognized` ou `Disputed` |
-| GET 🔒 | `/api/alerts/{id}/guidance` | Orientações sob medida para o alerta |
-| GET | `/api/guidance` | Orientações gerais (compra não reconhecida) |
-| GET 🔒 | `/api/dashboard` | Resumo de movimentações, alertas e indicador de segurança |
-| GET | `/health` | Verificação de saúde |
+| POST | `/api/auth/register`, `/api/auth/login` | Cadastro e login (limite de tentativas e bloqueio temporário) |
+| GET 🔒 | `/api/auth/me` | Usuário autenticado |
+| POST 🔒 | `/api/auth/change-password` | Troca de senha |
+| GET 🔒 | `/api/dashboard` | Visão geral (alertas, conexões, atividade agregada) |
+| GET/POST 🔒 | `/api/accounts` | Contas para importação manual (com resumo do perfil) |
+| DELETE 🔒 | `/api/accounts/{id}` | Remove conta, perfil e alertas |
+| POST 🔒 | `/api/accounts/{id}/import?learn=true` | Analisa CSV/OFX (descartado após o uso) |
+| GET 🔒 | `/api/connections/institutions` | Provedores e instituições (simuladas marcadas) |
+| GET/POST 🔒 | `/api/connections` | Lista e cria conexões (consentimento) |
+| POST 🔒 | `/api/connections/{id}/sync` | Sincronização incremental |
+| DELETE 🔒 | `/api/connections/{id}?deleteData=true` | Revoga o consentimento |
+| GET 🔒 | `/api/connections/{id}/events` | Histórico do consentimento |
+| GET 🔒 | `/api/alerts` | Alertas (filtros: status, classification, accountId, level) |
+| GET 🔒 | `/api/alerts/{id}`, `/api/alerts/{id}/guidance` | Detalhe com fatores e orientações |
+| PATCH 🔒 | `/api/alerts/{id}/status` | Open, Recognized, Disputed, ConfirmedFraud |
+| GET | `/api/privacy/policy` | Política de dados (pública) |
+| GET 🔒 | `/api/privacy/export` | Exporta os dados do titular |
+| DELETE 🔒 | `/api/privacy/data` | Apaga alertas, perfis e estabelecimentos reconhecidos |
+| DELETE 🔒 | `/api/privacy/account` | Exclui a conta (confirma a senha) |
+| GET | `/api/guidance`, `/health` | Orientações gerais e saúde |
 
-### Formato do CSV
-```
-data;descricao;valor
-05/12/2026 14:30;MERCADO CENTRAL;-136,08
-```
-Separador `;` ou `,`; data `dd/MM/yyyy` ou `yyyy-MM-dd` (hora opcional); valor negativo = saída. Limites: 5 MB, 5.000 linhas, UTF-8.
+## Testes
 
-## Estrutura do repositório
 ```
-src/Orless.Api/
-  Auth/            JWT, DTOs de autenticação
-  Controllers/     Endpoints da API
-  Contracts/       DTOs de entrada e saída
-  Data/            DbContext (EF Core) e mapeamentos
-  Domain/          Entidades e enums
-  Importing/       Parser de CSV
-  Risk/            Motor de regras de risco
-  Services/        Importação, sincronização de alertas, orientações
-  Infrastructure/  Utilitários (connection string)
-tests/Orless.Tests/  Testes automatizados
-web/                 Frontend Angular
-.github/workflows/   CI (build e testes da API; build do frontend)
-samples/             Extrato fictício de demonstração
-docs/                Deploy e rastreabilidade da entrega
+dotnet test        # parser CSV/OFX, perfil agregado (inclui teste de privacidade), motor de risco, provedor simulado, extrato demo
 ```
+Coleção Postman em `postman/` e extrato fictício em `samples/extrato_demo.csv` (o motor deve encontrar exatamente 7 alertas).
+A CI (`.github/workflows/ci.yml`) compila e testa a API e compila o frontend.
 
-## Segurança e privacidade
-- Não armazena CVV, senhas bancárias, credenciais de internet banking nem número completo de cartão.
-- Dados isolados por usuário (recursos de outros usuários respondem 404).
-- Senhas com BCrypt; rate limit nas rotas de autenticação; segredos fora do repositório.
+## Documentação
 
-## Limitações conhecidas
-Veja `DOCUMENTACAO_FUNCIONAL.md`, seção "Limitações".
+`docs/OPEN_FINANCE.md` · `docs/PRIVACIDADE.md` · `docs/SEGURANCA.md` · `docs/DEPLOY.md` · `DOCUMENTACAO_FUNCIONAL.md` · `docs/ROTEIRO_APRESENTACAO.md`
 
 ## Autor
-<Seu nome> — SENAI Bahia
+
+Cue, SENAI Bahia.

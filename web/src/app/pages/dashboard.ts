@@ -1,150 +1,134 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
-import { errorMessage } from '../core/errors';
-import { LEVEL_LABEL } from '../core/labels';
-import { Account, Dashboard } from '../core/models';
-
-interface Bar { x: number; y: number; w: number; h: number; hasAlert: boolean; tip: string; }
-
-const CHART_W = 720;
-const CHART_H = 170;
+import { isOffline } from '../core/errors';
+import { timeAgo } from '../core/format';
+import { CLASS_LABEL, CONNECTION_STATUS } from '../core/labels';
+import { Dashboard } from '../core/models';
+import { ActivityChart } from '../shared/activity-chart';
+import { Icon } from '../shared/icon';
+import { StateBlock } from '../shared/state-block';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [CurrencyPipe, DatePipe, RouterLink],
+  imports: [CurrencyPipe, DatePipe, RouterLink, Icon, StateBlock, ActivityChart],
   template: `
-    <div class="page-head">
-      <h1>Resumo</h1>
-      <div>
-        <label for="acc" class="sr-only">Conta</label>
-        <select id="acc" (change)="onAccountChange($event)">
-          <option value="">Todas as contas</option>
-          @for (a of accounts(); track a.id) { <option [value]="a.id">{{ a.name }}</option> }
-        </select>
-      </div>
-    </div>
+    <header class="page-head">
+      <div><h1>Visão geral</h1><p class="page-sub">Como está o monitoramento das suas movimentações.</p></div>
+      <button type="button" class="btn btn-ghost" (click)="load()" [disabled]="state() === 'loading'"><app-icon name="refresh" [size]="16" /> Atualizar</button>
+    </header>
 
-    @if (error()) { <p class="alert-box error" role="alert">{{ error() }}</p> }
-
-    @if (data(); as d) {
-      <section class="banner" [class]="'banner ' + d.indicator.toLowerCase()" aria-live="polite">
-        <strong>
-          @switch (d.indicator) {
-            @case ('Attention') { Atenção }
-            @case ('Review') { Revisar }
-            @default { Tranquilo }
+    @switch (state()) {
+      @case ('loading') { <app-state kind="loading" title="Carregando seu painel…" /> }
+      @case ('offline') { <app-state kind="offline" title="Sem conexão" text="Não conseguimos falar com o servidor. Verifique sua internet." actionLabel="Tentar novamente" (action)="load()" /> }
+      @case ('error') { <app-state kind="error" title="Não foi possível carregar" text="Ocorreu um erro ao buscar os dados do painel." actionLabel="Tentar novamente" (action)="load()" /> }
+      @case ('ready') {
+        @if (data(); as d) {
+          @if (d.hasDemoData) {
+            <div class="banner banner-info"><app-icon name="info" [size]="18" /><span><strong>Dados simulados.</strong> Parte do que você vê vem de um provedor de demonstração, não de bancos reais.</span></div>
           }
-        </strong>
-        <span>{{ d.indicatorMessage }}</span>
-      </section>
 
-      @if (d.transactions === 0) {
-        <section class="card empty">
-          <p>Ainda não há movimentações. Cadastre uma conta e importe um extrato CSV para começar.</p>
-          <a class="btn primary" routerLink="/accounts">Ir para Contas</a>
-        </section>
-      }
+          @if (d.accounts === 0) {
+            <section class="card empty-hero">
+              <div class="empty-hero-icon"><app-icon name="shield" [size]="30" /></div>
+              <h2>Comece a monitorar</h2>
+              <p class="muted">Conecte uma instituição (nesta versão, apenas um provedor simulado) ou envie um extrato CSV/OFX para uma análise pontual. Extratos são descartados após o processamento.</p>
+              <div class="actions-row">
+                <a class="btn btn-primary" routerLink="/connections"><app-icon name="link" [size]="16" /> Conectar instituição</a>
+                <a class="btn btn-ghost" routerLink="/import"><app-icon name="upload" [size]="16" /> Importar extrato</a>
+              </div>
+            </section>
+          } @else {
+            <section class="banner" [class]="'banner ' + bannerClass(d)" aria-live="polite">
+              <app-icon [name]="d.indicator === 'Calm' ? 'check' : 'warning'" [size]="20" />
+              <div><strong>{{ indicatorTitle(d) }}</strong><span>{{ d.indicatorMessage }}</span></div>
+            </section>
 
-      <section class="kpis">
-        <div class="card kpi"><span class="muted">Contas</span><strong>{{ d.accounts }}</strong></div>
-        <div class="card kpi"><span class="muted">Transações</span><strong>{{ d.transactions }}</strong></div>
-        <div class="card kpi"><span class="muted">Saídas</span><strong>{{ d.totalOutflow | currency:'BRL' }}</strong></div>
-        <div class="card kpi"><span class="muted">Alertas em aberto</span><strong>{{ d.openAlerts }}</strong>
-          <small class="muted">{{ d.openHigh }} alto · {{ d.openMedium }} médio</small></div>
-        <div class="card kpi"><span class="muted">Reconhecidos</span><strong>{{ d.recognized }}</strong></div>
-        <div class="card kpi"><span class="muted">Contestados</span><strong>{{ d.disputed }}</strong></div>
-      </section>
+            <section class="grid-4">
+              <div class="card stat"><span class="stat-label">Contas monitoradas</span><span class="stat-value">{{ d.accounts }}</span><span class="stat-sub">{{ d.activeConnections }} conexão(ões) ativa(s)</span></div>
+              <div class="card stat"><span class="stat-label">Movimentações analisadas</span><span class="stat-value">{{ d.monitoredDebits }}</span><span class="stat-sub">somente em indicadores agregados</span></div>
+              <div class="card stat"><span class="stat-label">Saídas (30 dias)</span><span class="stat-value">{{ d.outflow30Days | currency: 'BRL' }}</span><span class="stat-sub">monitoradas</span></div>
+              <div class="card stat"><span class="stat-label">Alertas em aberto</span><span class="stat-value">{{ d.openAlerts }}</span><span class="stat-sub">{{ d.openSuspicions }} suspeita(s) · {{ d.openAnomalies }} anomalia(s)</span></div>
+            </section>
 
-      @if (bars().length) {
-        <section class="card">
-          <h2>Saídas dos últimos 30 dias</h2>
-          <div class="chart-wrap">
-            <svg [attr.viewBox]="'0 0 ' + chartW + ' ' + (chartH + 22)" role="img"
-                 aria-label="Gráfico de barras com as saídas diárias; barras em destaque têm alerta">
-              @for (b of bars(); track $index) {
-                <rect [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h" rx="2"
-                      [class]="b.hasAlert ? 'bar alert' : 'bar'"><title>{{ b.tip }}</title></rect>
+            <section class="grid-main">
+              <div class="card">
+                <div class="card-head"><h2>Atividade monitorada</h2><span class="muted small">últimos 30 dias</span></div>
+                @if (d.activity.length) { <app-activity-chart [points]="d.activity" /> }
+                @else { <app-state kind="empty" title="Sem atividade ainda" text="A atividade aparece depois da primeira análise." /> }
+              </div>
+
+              <div class="card">
+                <div class="card-head"><h2>Conexões</h2><a routerLink="/connections" class="link-sm">Gerenciar</a></div>
+                @if (d.connections.length === 0) {
+                  <p class="muted small">Nenhuma conexão. Você pode conectar uma instituição ou usar importação manual.</p>
+                }
+                <ul class="list">
+                  @for (c of d.connections; track c.id) {
+                    <li class="list-item">
+                      <span class="list-icon"><app-icon name="bank" [size]="18" /></span>
+                      <div class="grow"><strong>{{ c.institutionName }}</strong><span class="muted small">Última sincronização: {{ ago(c.lastSyncAt) }}</span></div>
+                      <span [class]="'chip chip-' + status[c.status].tone">{{ status[c.status].label }}</span>
+                    </li>
+                  }
+                </ul>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head"><h2>Alertas recentes em aberto</h2><a routerLink="/alerts" class="link-sm">Ver todos</a></div>
+              @if (d.recentAlerts.length === 0) {
+                <app-state kind="empty" title="Nenhum alerta em aberto" text="Quando algo fugir do seu padrão, aparece aqui com a explicação." />
               }
-              <text x="0" [attr.y]="chartH + 16" class="axis">{{ d.last30Days[0].date | date:'dd/MM' }}</text>
-              <text [attr.x]="chartW" [attr.y]="chartH + 16" text-anchor="end" class="axis">{{ d.last30Days[d.last30Days.length - 1].date | date:'dd/MM' }}</text>
-            </svg>
-          </div>
-          <p class="muted small"><span class="dot alert"></span> Dia com alerta &nbsp; <span class="dot"></span> Dia sem alerta</p>
-        </section>
-      }
-
-      <section class="card">
-        <h2>Principais alertas em aberto</h2>
-        @if (d.topAlerts.length === 0) {
-          <p class="muted">Nenhum alerta em aberto. Se importou um extrato, execute a análise na página da conta.</p>
-        }
-        <ul class="list">
-          @for (a of d.topAlerts; track a.id) {
-            <li>
-              <a [routerLink]="['/alerts', a.id]" class="row">
-                <span [class]="'badge ' + a.level.toLowerCase()">{{ levelLabel[a.level] }} · {{ a.score }}</span>
-                <span class="grow"><strong>{{ a.title }}</strong><br>
-                  <span class="muted small">{{ a.description }} · {{ a.occurredAt | date:'dd/MM/yyyy HH:mm':'UTC' }}</span></span>
-                <span class="amount">{{ a.amount | currency:'BRL' }}</span>
-              </a>
-            </li>
+              <ul class="list">
+                @for (a of d.recentAlerts; track a.id) {
+                  <li>
+                    <a class="list-item list-link" [routerLink]="['/alerts', a.id]">
+                      <span [class]="'risk-dot ' + (a.classification === 'Suspicion' ? 'risk-high' : 'risk-med')"></span>
+                      <div class="grow">
+                        <strong>{{ a.title }}</strong>
+                        <span class="muted small">{{ a.merchantLabel }} · {{ a.occurredAt | date: 'dd/MM/yyyy HH:mm' : 'UTC' }}@if (a.isDemo) { · <em>simulado</em> }</span>
+                      </div>
+                      <span [class]="'chip ' + (a.classification === 'Suspicion' ? 'chip-red' : 'chip-amber')">{{ cls[a.classification] }} · {{ a.score }}</span>
+                      <span class="amount">{{ a.amount | currency: 'BRL' }}</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+              <p class="hint">Pontuação de risco é um indício a ser verificado, não uma confirmação de fraude.</p>
+            </section>
           }
-        </ul>
-        <p class="muted small">Pontuação de risco é um indício a ser verificado, não uma confirmação de fraude.</p>
-      </section>
-    } @else if (loading()) {
-      <p class="muted">Carregando…</p>
+        }
+      }
     }
   `,
 })
 export class DashboardPage {
   private readonly api = inject(ApiService);
 
-  protected readonly chartW = CHART_W;
-  protected readonly chartH = CHART_H;
-  protected readonly levelLabel = LEVEL_LABEL;
-
-  protected readonly accounts = signal<Account[]>([]);
+  protected readonly status = CONNECTION_STATUS;
+  protected readonly cls = CLASS_LABEL;
+  protected readonly state = signal<'loading' | 'ready' | 'error' | 'offline'>('loading');
   protected readonly data = signal<Dashboard | null>(null);
-  protected readonly loading = signal(true);
-  protected readonly error = signal<string | null>(null);
-  private accountId = '';
 
-  protected readonly bars = computed<Bar[]>(() => {
-    const points = this.data()?.last30Days ?? [];
-    if (!points.length) return [];
-    const max = Math.max(...points.map(p => p.outflow), 1);
-    const slot = CHART_W / points.length;
-    return points.map((p, i) => {
-      const h = p.outflow > 0 ? Math.max((p.outflow / max) * (CHART_H - 8), 3) : 0;
-      const money = p.outflow.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-      const day = p.date.split('-').reverse().join('/');
-      return {
-        x: i * slot + 2, w: Math.max(slot - 4, 2), h, y: CHART_H - h,
-        hasAlert: p.alertCount > 0,
-        tip: `${day}: ${money}${p.alertCount ? ` · ${p.alertCount} alerta(s)` : ''}`,
-      };
-    });
-  });
+  constructor() { this.load(); }
 
-  constructor() {
-    this.api.accounts().subscribe({ next: a => this.accounts.set(a) });
-    this.load();
+  protected ago(iso: string | null): string { return timeAgo(iso); }
+
+  protected bannerClass(d: Dashboard): string {
+    return d.indicator === 'Attention' ? 'banner-danger' : d.indicator === 'Review' ? 'banner-warn' : 'banner-ok';
   }
 
-  protected onAccountChange(event: Event): void {
-    this.accountId = (event.target as HTMLSelectElement).value;
-    this.load();
+  protected indicatorTitle(d: Dashboard): string {
+    return d.indicator === 'Attention' ? 'Atenção' : d.indicator === 'Review' ? 'Revisar' : 'Sem alertas em aberto';
   }
 
-  private load(): void {
-    this.loading.set(true);
-    this.error.set(null);
-    this.api.dashboard(this.accountId || undefined).subscribe({
-      next: d => { this.data.set(d); this.loading.set(false); },
-      error: (err: unknown) => { this.error.set(errorMessage(err)); this.loading.set(false); },
+  protected load(): void {
+    this.state.set('loading');
+    this.api.dashboard().subscribe({
+      next: d => { this.data.set(d); this.state.set('ready'); },
+      error: (err: unknown) => this.state.set(isOffline(err) ? 'offline' : 'error'),
     });
   }
 }

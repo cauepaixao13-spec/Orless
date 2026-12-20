@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+    <!-- Versão explícita para corrigir o aviso NU1903 (vulnerabilidade em Microsoft.Bcl.Cryptography 10.0.2, transitivo). Confirmar no próximo restore. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.*" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <PrivateAssets>all</PrivateAssets>

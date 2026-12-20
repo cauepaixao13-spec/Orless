@@ -1,63 +1,29 @@
-# Deploy do OR- (Sprint 04)
+# Deploy do ORLESS
 
-Passos do desafio: 4 (banco externo), 5 (variáveis), 6 (deploy), 7 (validação online).
-Nada aqui foi executado pelo autor deste guia; registre suas próprias evidências (prints, URL, saídas).
+Nada aqui substitui validar o fluxo no seu ambiente. Prints e coleção Postman são a evidência da entrega.
 
-## 1. Banco PostgreSQL (Passo 4)
-Duas opções:
-- **Local, para a demonstração:** PostgreSQL Express (gratuito, instalado direto no Windows, sem Docker). Connection string: `Host=localhost;Port=5432;Database=orless;Username=orless;Password=orless_dev`.
-- **Nuvem, para o Passo 4 de verdade:** um PostgreSQL gerenciado. Confira no site do provedor o plano gratuito vigente e seus limites (o Azure SQL Database tem oferta gratuita, sujeita a condições). Nesse caso, a connection string usa `User Id` e `Password` de um usuário próprio, e o banco deve liberar o IP da plataforma de deploy.
+## 1. Banco (PostgreSQL gerenciado)
+Qualquer PostgreSQL acessível pela API. A connection string aceita o formato Npgsql (`Host=...;Database=...;Username=...;Password=...`) ou URL `postgresql://...`.
+No Supabase com o *Session pooler*, o usuário é `postgres.<id-do-projeto>`.
 
-Como a API precisa de um banco acessível pela internet para ser avaliada online, a opção de nuvem é a que atende o Passo 4. Use `Database__TrustServerCertificate=true` apenas se o provedor exigir.
+## 2. Migrations
+As migrations ficam em `src/Orless.Api/Migrations`. Para gerar uma nova a partir do modelo atual **sem rodar nada na sua máquina**:
+Actions → **Gerar migration (manual)** → *Run workflow* (nome sugerido: `PrivacyByDesign`) → baixe o artefato `migrations` → copie o conteúdo para
+`src/Orless.Api/Migrations` e faça commit. Com `Database__MigrateOnStartup=true`, a API aplica ao iniciar.
 
-## 2. Variáveis de ambiente (Passo 5)
-Cadastre no painel da plataforma de deploy (nunca no GitHub):
-```
-ASPNETCORE_ENVIRONMENT=Production
-ConnectionStrings__DefaultConnection=<string do passo 1>
-Jwt__Key=<chave aleatória com 32+ caracteres>
-Jwt__Issuer=Orless
-Jwt__Audience=Orless.Client
-Cors__Origins__0=<URL do frontend, quando existir>
-Database__MigrateOnStartup=true
-```
-Gere a chave com, por exemplo: `openssl rand -base64 48`.
+> A migration `PrivacyByDesign` **remove a tabela `transactions`** e cria novas tabelas. Aplique-a com o banco sem dados importantes (ou exporte antes).
 
-## 3. Migrations (antes do primeiro deploy)
-As migrations ficam versionadas no repositório (pasta `Migrations`). Gere e commite localmente:
-```bash
-cd src/Orless.Api
-dotnet ef migrations add InitialCreate   # ou AddAccountsAndTransactions / AddFraudAlerts, conforme o estado
-```
-Revise o código gerado antes de commitar. Com `Database__MigrateOnStartup=true` a API aplica as migrations ao subir. Para produção real, prefira aplicar em um passo de deploy separado, com backup.
+## 3. Segurança do banco (Supabase)
+Tabelas novas não vêm com RLS. Depois de aplicar a migration, habilite RLS em todas as tabelas do schema `public` (a API conecta com o dono do banco e não é afetada):
+`users, financial_connections, consent_events, financial_accounts, account_profiles, trusted_merchants, fraud_alerts, fraud_alert_reasons, audit_logs, __EFMigrationsHistory`.
 
-## 4. Deploy da API (Passo 6)
-O repositório tem `Dockerfile` na raiz. Em plataformas que constroem a partir do GitHub (por exemplo Render ou Railway; confira o plano gratuito vigente):
-1. Conecte o repositório.
-2. Escolha deploy por Docker (raiz do repositório).
-3. Cadastre as variáveis do passo 2.
-4. Publique e aguarde o build.
-A plataforma informa a porta pela variável `PORT`, que a API já lê.
+## 4. API (Render, via Dockerfile)
+Variáveis: ver `.env.example`. Mínimo: `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `Database__MigrateOnStartup=true`, `Cors__Origins__0=<URL do frontend>`.
+Atrás do proxy do Render, o IP do cliente vem de `X-Forwarded-For` (já tratado). Verifique `/health` e `/swagger`.
+Em produção real: `Swagger__Enabled=false`.
 
-Atenção: planos gratuitos costumam "dormir" por inatividade, e a primeira requisição pode demorar. Acesse a URL alguns minutos antes da apresentação.
+## 5. Frontend (Vercel)
+Root Directory `web`; build `npm run build`; saída `dist/orless-web/browser`. Edite `web/public/config.js` com a URL da API. O `vercel.json` inclui rewrite de SPA e cabeçalhos de segurança (CSP em *report-only*).
 
-## 5. Validação online (Passo 7)
-1. `GET <URL>/health` deve responder 200.
-2. Abra `<URL>/swagger`.
-3. Fluxo: registrar → Authorize com o token → criar conta → importar `samples/extrato_demo.csv` → analisar → listar alertas → dashboard.
-4. Resultado esperado com o extrato de demonstração: **5 alertas** (eletrônicos de madrugada, rajada de testes de cartão, duas cobranças internacionais repetidas, saque internacional).
-5. Reimportar o mesmo CSV deve resultar em 0 novas transações.
-6. Exporte uma coleção do Postman com essas chamadas para a pasta `postman/`.
-
-## Problemas comuns
-- Erro de connection string: nome da variável diferente (`ConnectionStrings__DefaultConnection`, com dois underscores).
-- Porta: a API precisa escutar em `PORT`.
-- Firewall/SSL do banco bloqueando a conexão.
-- Migrations não aplicadas.
-- `Jwt__Key` ausente ou com menos de 32 caracteres: a API não sobe.
-
-## Frontend (opcional para a Sprint 04, necessário para a apresentação)
-1. `cd web && npm ci && npm run build` (saída em `dist/orless-web/browser`).
-2. Publique essa pasta em uma hospedagem estática (confira o plano gratuito vigente do provedor escolhido) com fallback de SPA para `index.html`.
-3. Edite `config.js` no site publicado: `window.__ORLESS_API__ = 'https://<URL_DA_API>';`
-4. Na API, defina `Cors__Origins__0=https://<URL_DO_FRONTEND>` e reinicie.
+## 6. Validação
+Rode a coleção Postman contra a URL online (23 requisições com testes) e guarde os prints.

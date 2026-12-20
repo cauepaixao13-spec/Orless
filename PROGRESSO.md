@@ -1,30 +1,26 @@
-# PROGRESSO — OR- (Orless)
+# PROGRESSO: ORLESS
 
-Apresentação: 22/12/2026
+## Estado atual (nova etapa: reestruturação)
 
-| Etapa | Descrição | Status |
+| Frente | Situação | Como foi verificado |
 |---|---|---|
-| 1 | Fundação da API: EF Core + PostgreSQL, JWT, Swagger, health, Docker | Compila (contra stubs, 0 erros); falta build com pacotes reais |
-| 2 | Migrations e execução local | Migration InitialCreate gerada no seu PC (PostgreSQL); falta `database update` |
-| 3 | Deploy online (banco PostgreSQL na nuvem + API) | Guia em docs/DEPLOY.md; falta executar |
-| 4 | Contas, transações e importação de CSV | Parser testado de verdade (passou); EF/controllers compilam contra stubs |
-| 5 | Motor de regras de risco, alertas explicáveis, orientações e dashboard (API) | Motor testado de verdade (passou); controllers compilam contra stubs |
-| 6 | Frontend Angular (login, importação, dashboard, alertas, orientações) | Escrito e COMPILADO (ng build OK); falta testar contra a API real |
-| 7 | CI (GitHub Actions), testes de integração e revisão de segurança | CI escrita (não executada); integração e revisão pendentes |
-| 8 | README e documentação funcional | Rascunho completo; falta URLs reais |
-| 9 | Ensaio e revisão da entrega (docs/RASTREABILIDADE_SPRINT04.md) | Roteiro (docs/ROTEIRO_APRESENTACAO.md), deck de 7 slides e coleção Postman prontos; ensaio pendente |
+| Motor de risco v2 (10 regras, classificação anomalia/suspeita, explicação) | Pronto | 60 testes executados no .NET 10 |
+| Perfil agregado sem histórico bruto (inclui teste de privacidade) | Pronto | Testes executados |
+| Importação CSV e OFX em memória, arquivo descartado | Pronto | Testes executados (parsers) |
+| Camada de provedores + provedor simulado identificado | Pronto | Testes executados (provedor e normalização) |
+| Persistência, serviços e controllers (conexões, consentimento, retenção, privacidade) | Escrito | Compila (0 erros) contra ASP.NET Core 10 real e pacotes NuGet simulados; **não executado contra PostgreSQL** |
+| Frontend redesenhado (10 páginas/estados) | Escrito | `ng build` passou; contratos e endpoints conferidos por script; **não visto em navegador** |
+| Revisão de segurança | Feita | `docs/SEGURANCA.md` (o que foi corrigido e o que está pendente) |
 
-## O que foi verificado de fato (e o que não foi)
-- **Executado e aprovado (.NET 10 SDK real):** os 23 testes de `tests/Orless.Tests` (parser de CSV, motor de risco e extrato de demonstração, que gera exatamente 5 alertas), rodados com um mini-xUnit local, sem alterar o código dos testes.
-- **Compilado, 0 erros e 0 avisos:** a API inteira (Program, controllers, serviços, DbContext), mas contra *stubs* escritos por mim para EF Core, JWT, Swagger e BCrypt. Isso valida o meu código; **não** valida o uso real dessas bibliotecas.
-- **Compilado:** `ng build` do frontend.
-- **NÃO verificado:** restore dos pacotes NuGet reais (versões `10.0.*`, Swashbuckle 9.0.6), queries EF contra PostgreSQL, migrations, Swagger, deploy, frontend rodando contra a API, CI, Dockerfile.
+## Dependências externas (não dá para resolver só com código)
+- **Open Finance real:** parceria/provedor habilitado, contrato, credenciais, homologação (`docs/OPEN_FINANCE.md`).
+- Validação jurídica (LGPD, regras do Open Finance, retenção, transferência internacional).
+- Teste de intrusão, MFA, backup, monitoramento.
 
-## Decisão de stack
-- Banco trocado de PostgreSQL para **PostgreSQL** por decisão do autor (sem Docker, PostgreSQL local). O brief original pedia PostgreSQL: registrar essa mudança na documentação entregue.
-
-## Estado do deploy (atualizado)
-- CI no GitHub: **verde** (build da API, 23 testes e build do Angular). Verificado.
-- Pasta `Migrations` não está no repositório. Gerá-la pelo workflow manual **Gerar migration (manual)**, depois baixar o artefato `migrations` e commitar em `src/Orless.Api/Migrations`.
-- Banco de produção: projeto Supabase **novo** para o OR- (o projeto techstack-manager não é alterado).
-- Hospedagem da API: Render, construindo a partir do Dockerfile do repositório.
+## Passos para colocar no ar (sua parte)
+1. Subir estes arquivos no GitHub (substituindo os existentes).
+2. Actions → *Gerar migration (manual)* → baixar o artefato → colocar em `src/Orless.Api/Migrations` e fazer commit.
+3. Render faz o deploy; a API aplica a migration. Depois, habilitar RLS nas tabelas novas (ver `docs/DEPLOY.md`).
+4. Vercel faz o deploy do frontend.
+5. Rodar a coleção Postman e conferir 7 alertas no extrato demo.
+6. Olhar o frontend no navegador e anotar o que ajustar.

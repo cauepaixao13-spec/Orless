@@ -18,6 +18,9 @@ public class CreateAccountRequest
     public AccountType Type { get; set; } = AccountType.CreditCard;
 }
 
+/// <summary>Resumo do perfil agregado. Não expõe transações, apenas indicadores.</summary>
+public record ProfileSummary(int MonitoredDebits, DateTime? LastEventAt, decimal TypicalMin, decimal TypicalMax, decimal NightSharePct, int KnownMerchants);
+
 public record AccountResponse(
-    Guid Id, string Name, string InstitutionName, string? Last4,
-    AccountType Type, DateTime CreatedAt, int TransactionCount);
+    Guid Id, string Name, string InstitutionName, string? Last4, AccountType Type, bool IsDemo,
+    Guid? ConnectionId, DateTime CreatedAt, int OpenAlerts, ProfileSummary? Profile);

@@ -3,32 +3,27 @@ using Orless.Api.Risk;
 
 namespace Orless.Tests;
 
-/// <summary>Integra parser + motor usando o extrato fictício da demonstração.</summary>
+/// <summary>Integra parser + motor v2 usando o extrato fictício da demonstração.</summary>
 public class SampleStatementTests
 {
     [Fact]
     public void Demo_statement_flags_exactly_the_planted_patterns()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "samples", "extrato_demo.csv");
-        using var reader = new StreamReader(path);
-        var parsed = CsvStatementParser.Parse(reader);
-
+        var parsed = StatementReader.Read("extrato_demo.csv", File.ReadAllBytes(path));
         Assert.Empty(parsed.Errors);
 
-        var inputs = parsed.Rows
-            .Select(r => new TxInput(Guid.NewGuid(), r.OccurredAt, r.Description, r.Amount))
-            .ToList();
-        var descriptionById = inputs.ToDictionary(i => i.Id, i => i.Description);
+        var batch = parsed.Rows.Select(r => new Tx(r.OccurredAt, r.Description, r.Amount)).ToList();
+        var findings = RiskEngine.AnalyzeHistorical(batch, "conta-demo");
 
-        var findings = RiskAnalyzer.Analyze(inputs);
-        var flagged = findings.Select(f => descriptionById[f.TransactionId]).OrderBy(d => d).ToList();
-
+        var flagged = findings.Select(f => f.MerchantLabel).OrderBy(d => d, StringComparer.Ordinal).ToList();
         Assert.Equal(
             new[]
             {
-                "ELETRONICOS GLOBAL SHOP", "INTL MARKETPLACE LTD USD", "INTL MARKETPLACE LTD USD",
-                "PAYSVC TESTE", "SAQUE INTERNACIONAL"
+                "ELETRONICOS GLOBAL SHOP", "INTL MARKETPLACE LTD USD", "INTL MARKETPLACE LTD USD", "NETFLIX.COM",
+                "PAYSVC TESTE", "PIX ENVIADO CARLOS M LIMA", "SAQUE INTERNACIONAL"
             },
             flagged);
+        Assert.All(findings, f => Assert.False(string.IsNullOrWhiteSpace(f.Explanation)));
     }
 }

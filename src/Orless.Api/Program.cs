@@ -2,12 +2,14 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Orless.Api.Auth;
 using Orless.Api.Data;
 using Orless.Api.Infrastructure;
+using Orless.Api.Providers;
 using Orless.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +18,18 @@ var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(port))
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+// ---------- Proxy reverso ----------
+// Em plataformas como Render/Cloudflare o IP do cliente chega no cabeçalho X-Forwarded-For. Sem isso, os limites por IP
+// seriam compartilhados por todos os usuários (o IP visto seria o do proxy). Confiamos no proxy porque a API só é
+// alcançável por ele nessas plataformas; em outra hospedagem, restrinja KnownProxies.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownProxies.Clear();
+    options.KnownIPNetworks.Clear();
+});
 
 // ---------- Banco de dados (PostgreSQL) ----------
 var connectionString = ConnectionStringHelper.Resolve(
@@ -49,29 +63,42 @@ builder.Services
     });
 builder.Services.AddAuthorization();
 
-// ---------- CORS ----------
+// ---------- CORS (lista explícita de origens) ----------
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
         policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
 
-// ---------- Rate limiting (proteção básica contra força bruta no login) ----------
+// ---------- Limites de requisição ----------
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("auth", httpContext =>
+
+    static RateLimitPartition<string> Fixed(HttpContext ctx, int permits) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window = TimeSpan.FromMinutes(1)
-            }));
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) });
+
+    options.AddPolicy("auth", ctx => Fixed(ctx, 10));    // login, cadastro, troca de senha, exclusão de conta
+    options.AddPolicy("heavy", ctx => Fixed(ctx, 20));   // importação, sincronização, exportação
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => Fixed(ctx, 300));
 });
 
+// ---------- Retenção, auditoria, análise e provedores ----------
+var retention = builder.Configuration.GetSection("Retention").Get<RetentionOptions>() ?? new RetentionOptions();
+builder.Services.AddSingleton(retention);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<AnalysisService>();
+builder.Services.AddScoped<ConnectionService>();
+builder.Services.AddHostedService<RetentionService>();
+
+// Provedor SIMULADO (demonstração). Nenhum provedor real está implementado: ver docs/OPEN_FINANCE.md.
+if (builder.Configuration.GetValue("Providers:Demo:Enabled", true))
+    builder.Services.AddSingleton<IFinancialProvider, DemoFinancialProvider>();
+builder.Services.AddSingleton<FinancialProviderRegistry>();
+
 // ---------- API, Swagger e erros ----------
-builder.Services.AddScoped<StatementImportService>();
-builder.Services.AddScoped<AlertSyncService>();
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
@@ -81,9 +108,9 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "OR- (Orless) API",
-        Version = "v1",
-        Description = "API de segurança financeira pessoal — MVP acadêmico."
+        Title = "ORLESS API",
+        Version = "v2",
+        Description = "Monitoramento inteligente de movimentações financeiras, com privacidade por design. Provedor Open Finance: apenas simulado."
     });
 
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -99,10 +126,7 @@ builder.Services.AddSwaggerGen(options =>
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-            },
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
             Array.Empty<string>()
         }
     });
@@ -110,7 +134,6 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-// Migrations automáticas (útil na entrega; controlado por configuração).
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
@@ -118,16 +141,42 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     db.Database.Migrate();
 }
 
+app.UseForwardedHeaders();
+
+// ---------- Cabeçalhos de segurança ----------
+app.Use(async (ctx, next) =>
+{
+    var headers = ctx.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+
+    if (ctx.Request.Path.StartsWithSegments("/api"))
+    {
+        headers["Cache-Control"] = "no-store";                                  // respostas financeiras não devem ser cacheadas
+        headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    }
+    if (!app.Environment.IsDevelopment())
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+
+    await next();
+});
+
 app.UseExceptionHandler();
-app.UseSwagger();
-app.UseSwaggerUI();   // também em produção: a banca testa online pelo Swagger
+
+if (app.Configuration.GetValue("Swagger:Enabled", true))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();   // ligado para avaliação; desligue em produção real com Swagger__Enabled=false
+    app.MapGet("/", () => Results.Redirect("/swagger"));
+}
 
 app.UseCors("Frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/", () => Results.Redirect("/swagger"));
 app.MapHealthChecks("/health");
 app.MapControllers();
 
