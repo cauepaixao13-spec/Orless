@@ -136,9 +136,23 @@ var app = builder.Build();
 
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
+    // Migra em segundo plano, depois que a porta já está aberta: a plataforma (Render) exige a porta respondendo
+    // logo no início e não pode esperar a migração do banco. Falhas ficam registradas no log.
+    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+    {
+        var logger = app.Services.GetRequiredService<ILogger<Program>>();
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.MigrateAsync();
+            logger.LogInformation("Migrations aplicadas.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Falha ao aplicar migrations.");
+        }
+    }));
 }
 
 app.UseForwardedHeaders();
