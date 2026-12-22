@@ -15,6 +15,11 @@ public class AnalysisService(AppDbContext db, TimeProvider clock)
 {
     public async Task<AnalysisOutcome> AnalyzeAsync(FinancialAccount account, IReadOnlyList<Tx> batch, bool learn, CancellationToken ct)
     {
+        // Uma análise por vez em cada conta: sem a trava, importações simultâneas contariam as mesmas saídas mais de uma vez.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.LockAccountAsync(account.Id, ct))
+            throw new DbUpdateConcurrencyException("A conta foi removida durante a análise.");
+
         var salt = account.Id.ToString("N");
         var row = await db.AccountProfiles.FirstOrDefaultAsync(p => p.AccountId == account.Id, ct);
         var stored = BehaviorProfile.Deserialize(row?.ProfileJson);
@@ -69,6 +74,7 @@ public class AnalysisService(AppDbContext db, TimeProvider clock)
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return new AnalysisOutcome(batch.Count, created, findings.Count - created, merged, updated);
     }
 

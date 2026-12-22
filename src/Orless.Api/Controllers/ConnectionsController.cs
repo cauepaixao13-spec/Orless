@@ -44,14 +44,15 @@ public class ConnectionsController(AppDbContext db, FinancialProviderRegistry re
     [HttpPost]
     [EnableRateLimiting("heavy")]
     [ProducesResponseType(typeof(ConnectionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(CreateConnectionRequest request, CancellationToken ct)
     {
         var userId = User.GetUserId();
-        var (connection, error) = await connections.CreateAsync(userId, request.ProviderCode, request.InstitutionCode,
+        var (connection, error, errorStatus) = await connections.CreateAsync(userId, request.ProviderCode, request.InstitutionCode,
             request.Permissions ?? [], ct);
 
         if (connection is null)
-            return BadRequest(new ProblemDetails { Title = error, Status = 400 });
+            return StatusCode(errorStatus, new ProblemDetails { Title = error, Status = errorStatus });
 
         if (connection.Status == ConnectionStatus.Active)
             await connections.SyncAsync(connection, ct);

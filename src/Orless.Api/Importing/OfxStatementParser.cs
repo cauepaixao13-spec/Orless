@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace Orless.Api.Importing;
@@ -45,7 +46,7 @@ public static class OfxStatementParser
                 result.Errors.Add(new ParseError(number, "Data (DTPOSTED) inválida."));
                 continue;
             }
-            if (!CsvStatementParser.TryParseAmount(amountRaw, out var amount))
+            if (!CsvStatementParser.TryParseAmount(amountRaw, out var amount, groupedThousands: false))
             {
                 result.Errors.Add(new ParseError(number, "Valor (TRNAMT) inválido ou igual a zero."));
                 continue;
@@ -66,7 +67,7 @@ public static class OfxStatementParser
     private static string Field(string block, string tag)
     {
         var m = Regex.Match(block, $"<{tag}>\\s*([^<\\r\\n]*)", RegexOptions.IgnoreCase);
-        return m.Success ? m.Groups[1].Value.Trim() : string.Empty;
+        return m.Success ? WebUtility.HtmlDecode(m.Groups[1].Value).Trim() : string.Empty;
     }
 
     private static bool TryParseDate(string raw, out DateTime value)

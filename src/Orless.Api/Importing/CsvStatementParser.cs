@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
+using Orless.Api.Risk;
 
 namespace Orless.Api.Importing;
 
@@ -11,6 +13,28 @@ public class StatementParseResult
 {
     public List<ParsedTransaction> Rows { get; } = [];
     public List<ParseError> Errors { get; } = [];
+
+    /// <summary>
+    /// Descarta lançamentos futuros (ex.: parcelas a vencer). Além de ainda não terem ocorrido, avançariam a marca d'água
+    /// do perfil e impediriam o aprendizado com extratos seguintes.
+    /// </summary>
+    public void RejectFuture(DateTime limitUtc)
+    {
+        Errors.AddRange(Rows.Where(r => r.OccurredAt > limitUtc).Select(r => new ParseError(r.Line, "Data futura; lançamento ignorado.")));
+        Rows.RemoveAll(r => r.OccurredAt > limitUtc);
+    }
+
+    /// <summary>
+    /// Converte para o formato do motor. Muitos extratos não têm horário: a data vem sozinha, à meia-noite ou com o mesmo
+    /// horário fixo em todas as linhas (comum em OFX).
+    /// </summary>
+    public List<Tx> ToTransactions()
+    {
+        var fixedTime = Rows.Count >= 3
+            && Rows.Select(r => r.OccurredAt.TimeOfDay).Distinct().Count() == 1
+            && Rows.Select(r => r.OccurredAt.Date).Distinct().Count() > 1;
+        return Rows.Select(r => new Tx(r.OccurredAt, r.Description, r.Amount, !fixedTime && r.OccurredAt.TimeOfDay != TimeSpan.Zero)).ToList();
+    }
 }
 
 /// <summary>
@@ -20,6 +44,9 @@ public class StatementParseResult
 /// </summary>
 public static class CsvStatementParser
 {
+    // "1.500" ou "1.234.567": sem casas decimais, grupos de 3 dígitos são milhares (valores em reais têm 2 casas).
+    private static readonly Regex Thousands = new(@"^[+-]?[1-9][0-9]{0,2}(?:([.,])[0-9]{3})(?:\1[0-9]{3})*$", RegexOptions.Compiled);
+
     public const int MaxRows = 5000;
     private const int MaxDescriptionLength = 200;
 
@@ -101,10 +128,11 @@ public static class CsvStatementParser
         return result;
     }
 
-    public static bool TryParseAmount(string raw, out decimal value)
+    public static bool TryParseAmount(string raw, out decimal value, bool groupedThousands = true)
     {
         value = 0;
-        var s = raw.Trim().Replace("R$", "", StringComparison.OrdinalIgnoreCase).Replace(" ", "");
+        var s = string.Concat(raw.Replace("R$", "", StringComparison.OrdinalIgnoreCase).Where(c => !char.IsWhiteSpace(c)));   // inclui espaço não separável
+        if (groupedThousands && Thousands.IsMatch(s)) s = s.Replace(".", "").Replace(",", "");
         if (s.Length == 0) return false;
 
         var lastComma = s.LastIndexOf(',');

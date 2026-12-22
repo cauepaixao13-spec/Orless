@@ -16,27 +16,38 @@ public class ConnectionService(
 {
     private static readonly TimeSpan InitialWindow = TimeSpan.FromDays(60);
 
-    public async Task<(FinancialConnection? Connection, string? Error)> CreateAsync(
+    public async Task<(FinancialConnection? Connection, string? Error, int ErrorStatus)> CreateAsync(
         Guid userId, string providerCode, string institutionCode, IReadOnlyList<string> permissions, CancellationToken ct)
     {
         var provider = registry.Find(providerCode);
-        if (provider is null) return (null, "Provedor desconhecido ou desativado.");
+        if (provider is null) return (null, "Provedor desconhecido ou desativado.", StatusCodes.Status400BadRequest);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var institutions = await provider.ListInstitutionsAsync(ct);
         var institution = institutions.Value?.FirstOrDefault(i => i.Code == institutionCode);
-        if (institution is null) return (null, "Instituição não disponível neste provedor.");
+        if (institution is null) return (null, "Instituição não disponível neste provedor.", StatusCodes.Status400BadRequest);
 
-        var connection = new FinancialConnection
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.LockUserAsync(userId, ct)) return (null, "Sessão inválida.", StatusCodes.Status401Unauthorized);
+
+        var previous = await db.Connections
+            .Where(c => c.UserId == userId && c.ProviderCode == provider.Code && c.InstitutionCode == institution.Code)
+            .ToListAsync(ct);
+        if (previous.Any(c => c.Status is not (ConnectionStatus.Revoked or ConnectionStatus.Expired) && c.ConsentExpiresAt > now))
+            return (null, "Você já está conectado a esta instituição. Desconecte a conexão atual antes de criar outra.", StatusCodes.Status409Conflict);
+
+        // Uma tentativa anterior que nunca obteve consentimento é reaproveitada, em vez de acumular conexões com falha.
+        var connection = previous.FirstOrDefault(c => c.ConsentExpiresAt is null && c.Status != ConnectionStatus.Revoked);
+        if (connection is null)
         {
-            UserId = userId,
-            ProviderCode = provider.Code,
-            InstitutionCode = institution.Code,
-            InstitutionName = institution.Name,
-            IsDemo = provider.IsDemo,
-            Status = ConnectionStatus.Pending,
-            CreatedAt = now
-        };
+            connection = new FinancialConnection { UserId = userId, ProviderCode = provider.Code, InstitutionCode = institution.Code };
+            db.Connections.Add(connection);
+        }
+        connection.InstitutionName = institution.Name;
+        connection.IsDemo = provider.IsDemo;
+        connection.Status = ConnectionStatus.Pending;
+        connection.LastError = null;
+        connection.CreatedAt = now;
 
         var grant = await provider.CreateConsentAsync(new ConsentRequest(userId, institutionCode, permissions), ct);
         if (!grant.Ok)
@@ -45,22 +56,39 @@ public class ConnectionService(
             connection.Status = status;
             connection.LastError = message;
             connection.ExternalConsentId = "n/a";
-            db.Connections.Add(connection);
             db.ConsentEvents.Add(Event(connection, userId, "CONSENT_FAILED", message, now));
             await db.SaveChangesAsync(ct);
-            return (connection, null);
+            await transaction.CommitAsync(ct);
+            return (connection, null, 0);
         }
 
         connection.ExternalConsentId = grant.Value!.ExternalConsentId;
         connection.ConsentExpiresAt = grant.Value.ExpiresAtUtc;
         connection.Permissions = string.Join(',', grant.Value.Permissions);
         connection.Status = ConnectionStatus.Active;
-        db.Connections.Add(connection);
         db.ConsentEvents.Add(Event(connection, userId, "CONSENT_GRANTED", $"Validade até {grant.Value.ExpiresAtUtc:yyyy-MM-dd HH:mm} UTC", now));
 
         var accounts = await provider.ListAccountsAsync(connection.ExternalConsentId, ct);
         if (accounts.Ok)
+        {
+            // Ao reconectar depois de expirar ou revogar, as contas mantidas passam para a nova conexão (com perfil e alertas),
+            // em vez de aparecerem duplicadas.
+            var previousIds = previous.Where(c => c.Id != connection.Id).Select(c => (Guid?)c.Id).ToList();
+            var orphans = await db.Accounts.Where(a => previousIds.Contains(a.ConnectionId))
+                .OrderByDescending(a => a.CreatedAt).ToListAsync(ct);
+
             foreach (var a in accounts.Value!)
+            {
+                var kept = orphans.FirstOrDefault(o => o.ExternalAccountId == a.ExternalId)
+                    ?? orphans.FirstOrDefault(o => o.Type == a.Type && o.Name == a.DisplayName && o.Last4 == a.Last4);
+                if (kept is not null)
+                {
+                    orphans.Remove(kept);
+                    kept.Connection = connection;
+                    kept.ExternalAccountId = a.ExternalId;
+                    continue;
+                }
+
                 db.Accounts.Add(new FinancialAccount
                 {
                     UserId = userId,
@@ -73,10 +101,13 @@ public class ConnectionService(
                     IsDemo = provider.IsDemo,
                     CreatedAt = now
                 });
+            }
+        }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await audit.WriteAsync(userId, AuditEvents.ConnectionCreated, $"{provider.Code}/{institution.Code}", ct: ct);
-        return (connection, null);
+        return (connection, null, 0);
     }
 
     public async Task<SyncOutcome> SyncAsync(FinancialConnection connection, CancellationToken ct)
@@ -146,15 +177,20 @@ public class ConnectionService(
         var provider = registry.Find(connection.ProviderCode);
         string detail = "Revogado pelo usuário.";
 
-        if (provider is not null && connection.Status != ConnectionStatus.Revoked)
+        var alreadyRevoked = connection.Status == ConnectionStatus.Revoked;
+        if (provider is not null && !alreadyRevoked && connection.ConsentExpiresAt is not null)
         {
             var result = await provider.RevokeConsentAsync(connection.ExternalConsentId, ct);
             if (!result.Ok) detail = "Revogado localmente; o provedor não confirmou a revogação (verifique no banco).";
         }
 
-        connection.Status = ConnectionStatus.Revoked;
-        connection.RevokedAt = now;
-        db.ConsentEvents.Add(Event(connection, connection.UserId, "CONSENT_REVOKED", detail, now));
+        // Repetir a revogação é permitido (ex.: para apagar os dados depois), mas não gera novo evento nem muda a data.
+        if (!alreadyRevoked)
+        {
+            connection.Status = ConnectionStatus.Revoked;
+            connection.RevokedAt = now;
+            db.ConsentEvents.Add(Event(connection, connection.UserId, "CONSENT_REVOKED", detail, now));
+        }
 
         var accountIds = await db.Accounts.Where(a => a.ConnectionId == connection.Id).Select(a => a.Id).ToListAsync(ct);
         await db.AccountProfiles.Where(p => accountIds.Contains(p.AccountId)).ExecuteDeleteAsync(ct);
@@ -170,7 +206,8 @@ public class ConnectionService(
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var due = await db.Connections
-            .Where(c => c.Status == ConnectionStatus.Active && c.ConsentExpiresAt != null && c.ConsentExpiresAt <= now)
+            .Where(c => (c.Status == ConnectionStatus.Active || c.Status == ConnectionStatus.ProviderUnavailable || c.Status == ConnectionStatus.Error)
+                && c.ConsentExpiresAt != null && c.ConsentExpiresAt <= now)
             .ToListAsync(ct);
         foreach (var c in due)
         {

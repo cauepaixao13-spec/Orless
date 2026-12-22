@@ -19,8 +19,9 @@ export function daysUntil(iso: string | null | undefined, now = Date.now()): num
 
 export function validityText(iso: string | null | undefined, now = Date.now()): string {
   const d = daysUntil(iso, now);
-  if (d === null) return '—';
-  if (d < 0) return 'expirado';
-  if (d === 0) return 'expira hoje';
+  if (!iso || d === null) return '—';
+  const left = new Date(iso).getTime() - now;
+  if (left <= 0) return 'expirado';
+  if (left < 86400000) return 'expira em menos de 24 h';
   return d === 1 ? 'expira em 1 dia' : `expira em ${d} dias`;
 }

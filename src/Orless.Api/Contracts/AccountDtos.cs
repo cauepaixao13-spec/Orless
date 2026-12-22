@@ -11,7 +11,7 @@ public class CreateAccountRequest
     [Required, StringLength(80, MinimumLength = 2)]
     public string InstitutionName { get; set; } = string.Empty;
 
-    [RegularExpression(@"^\d{4}$", ErrorMessage = "Last4 deve ter exatamente 4 dígitos.")]
+    [RegularExpression(@"^[0-9]{4}$", ErrorMessage = "Last4 deve ter exatamente 4 dígitos.")]
     public string? Last4 { get; set; }
 
     [EnumDataType(typeof(AccountType))]

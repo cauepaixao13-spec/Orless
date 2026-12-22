@@ -60,6 +60,9 @@ public static class RiskEngine
 
         var known = new HashSet<string>(history?.KnownMerchants ?? new HashSet<string>());
         var recurring = new Dictionary<string, RecurringInfo>();
+        // O que já foi absorvido pelo perfil é reavaliado só com o próprio lote: comparar uma cobrança antiga com o valor
+        // atual da assinatura geraria alertas falsos ao reimportar um extrato.
+        var replayed = new Dictionary<string, RecurringInfo>();
         if (history is not null)
             foreach (var kv in history.Recurring)
                 recurring[kv.Key] = new RecurringInfo { LastAmount = kv.Value.LastAmount, SameAmountCount = kv.Value.SameAmountCount, AmountToken = kv.Value.AmountToken };
@@ -77,28 +80,32 @@ public static class RiskEngine
         }
 
         // Rajada: sequência curta de saídas, um único alerta ancorado na primeira.
-        var start = 0;
-        for (var i = 1; i <= items.Count; i++)
+        // Itens sem horário ficam de fora: todos cairiam à meia-noite e pareceriam uma sequência.
+        var timed = Enumerable.Range(0, items.Count).Where(i => items[i].Tx.HasTime).ToList();
+        var first = 0;
+        for (var i = 1; i <= timed.Count; i++)
         {
-            if (i < items.Count && items[i].Tx.OccurredAt - items[i - 1].Tx.OccurredAt <= BurstGap) continue;
+            if (i < timed.Count && items[timed[i]].Tx.OccurredAt - items[timed[i - 1]].Tx.OccurredAt <= BurstGap) continue;
 
-            var size = i - start;
+            var burst = timed.GetRange(first, i - first);
+            var size = burst.Count;
             if (size >= BurstMinSize)
             {
-                var minutes = Math.Max(1, (int)Math.Ceiling((items[i - 1].Tx.OccurredAt - items[start].Tx.OccurredAt).TotalMinutes));
-                var total = items.Skip(start).Take(size).Sum(x => x.Amount);
+                var start = burst[0];
+                var minutes = Math.Max(1, (int)Math.Ceiling((items[burst[^1]].Tx.OccurredAt - items[start].Tx.OccurredAt).TotalMinutes));
+                var total = burst.Sum(k => items[k].Amount);
                 Add(start, RuleCodes.Rajada, 40,
                     $"{size} compras em {minutes} min ({Brl(total)} no total), em sequência muito curta.");
                 related[start] = size;
                 burstTitle[start] = $"Rajada de {size} compras em {minutes} min";
 
-                var tiny = items.Skip(start).Take(size).Count(x => x.Amount <= TinyAmount);
+                var tiny = burst.Count(k => items[k].Amount <= TinyAmount);
                 if (tiny >= 3)
                     Add(start, RuleCodes.TesteDeCartao, 35,
                         $"{tiny} das compras têm valor muito baixo (até {Brl(TinyAmount)}), padrão compatível com teste de cartão.");
-                for (var k = start; k < i; k++) inBurst[k] = true;
+                foreach (var k in burst) inBurst[k] = true;
             }
-            start = i;
+            first = i;
         }
 
         var lastSeen = new Dictionary<(string, decimal), DateTime>();
@@ -112,18 +119,18 @@ public static class RiskEngine
                 Add(i, RuleCodes.ValorAtipico, it.Amount > 2m * atypicalLimit ? 55 : 45,
                     $"Valor de {Brl(it.Amount)} bem acima do padrão desta conta (limite calculado: {Brl(atypicalLimit)}).");
 
-            if (hasStats && it.Tx.OccurredAt.Hour < 5 && nightShare < 0.10m && it.Amount >= 100m)
+            if (it.Tx.HasTime && stats.TimedDebits >= MinHistory && it.Tx.OccurredAt.Hour < 5 && nightShare < 0.10m && it.Amount >= 100m)
                 Add(i, RuleCodes.HorarioIncomum, 20,
                     $"Compra de {Brl(it.Amount)} às {it.Tx.OccurredAt.ToString("HH:mm", CultureInfo.InvariantCulture)}; apenas {Pct(nightShare)} das saídas ocorrem de madrugada.");
 
             var repeatKey = (it.Key, it.Tx.Amount);
-            if (!inBurst[i] && it.Amount >= 20m && lastSeen.TryGetValue(repeatKey, out var previous) && it.Tx.OccurredAt - previous <= RepeatWindow)
+            if (it.Tx.HasTime && !inBurst[i] && it.Amount >= 20m && lastSeen.TryGetValue(repeatKey, out var previous) && it.Tx.OccurredAt - previous <= RepeatWindow)
             {
                 var gap = Math.Max(1, (int)Math.Round((it.Tx.OccurredAt - previous).TotalMinutes));
                 Add(i, RuleCodes.CobrancaRepetida, 30,
                     $"Mesma cobrança ({Brl(it.Amount)} em \"{it.Tx.Description}\") repetida {gap} min depois da anterior.");
             }
-            lastSeen[repeatKey] = it.Tx.OccurredAt;
+            if (it.Tx.HasTime) lastSeen[repeatKey] = it.Tx.OccurredAt;
 
             if (hasStats && MerchantKey.IsInternationalHint(it.Tx.Description) && it.Amount >= 100m && internationalShare < 0.10m)
                 Add(i, RuleCodes.PossivelInternacional, 15,
@@ -140,13 +147,14 @@ public static class RiskEngine
                         $"Primeira compra neste estabelecimento ({Brl(it.Amount)}), acima do seu valor típico.");
             }
 
-            if (!inBurst[i] && it.Amount >= RecurringMin && recurring.TryGetValue(it.Hash, out var info) && info.SameAmountCount >= 2 && info.LastAmount >= RecurringMin &&
+            var charges = history?.Watermark is { } watermark && it.Tx.OccurredAt <= watermark ? replayed : recurring;
+            if (!inBurst[i] && it.Amount >= RecurringMin && charges.TryGetValue(it.Hash, out var info) && info.SameAmountCount >= 2 && info.LastAmount >= RecurringMin &&
                 Math.Abs(it.Amount - info.LastAmount) / info.LastAmount >= RecurringChange)
                 Add(i, RuleCodes.ReajusteRecorrente, 45,
                     $"Cobrança recorrente com valor diferente do habitual: {Brl(it.Amount)} em vez de {Brl(info.LastAmount)}.");
 
             known.Add(it.Hash);
-            BehaviorProfile.UpdateRecurring(recurring, it.Hash, it.Amount, BehaviorProfile.MaxRecurring, salt);
+            BehaviorProfile.UpdateRecurring(charges, it.Hash, it.Amount, BehaviorProfile.MaxRecurring, salt);
             priorDebits++;
         }
 

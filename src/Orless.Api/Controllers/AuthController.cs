@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Orless.Api.Auth;
 using Orless.Api.Data;
 using Orless.Api.Domain;
@@ -37,7 +38,15 @@ public class AuthController(AppDbContext db, TokenService tokens, AuditService a
         };
 
         db.Users.Add(user);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Dois cadastros simultâneos com o mesmo e-mail: o índice único barra o segundo.
+            return Conflict(new ProblemDetails { Title = "E-mail já cadastrado.", Status = 409 });
+        }
         await audit.WriteAsync(user.Id, AuditEvents.Register, ct: ct);
 
         var (token, expires) = tokens.Create(user);

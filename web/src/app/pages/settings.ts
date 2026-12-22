@@ -45,7 +45,8 @@ type Tab = 'privacy' | 'consents' | 'security';
             <p class="small muted"><strong>Revogação:</strong> {{ p.revocation }}</p>
             <p class="small muted">{{ p.notes }}</p>
           </section>
-        } @else { <app-state kind="loading" title="Carregando política…" /> }
+        } @else if (policyFailed()) { <app-state kind="error" title="Não foi possível carregar a política" actionLabel="Tentar novamente" (action)="loadPolicy()" /> }
+        @else { <app-state kind="loading" title="Carregando política…" /> }
 
         <section class="card">
           <h2>Seus dados</h2>
@@ -59,7 +60,7 @@ type Tab = 'privacy' | 'consents' | 'security';
           </div>
           <div class="action-rows">
             <div><strong>Excluir minha conta</strong><span class="muted small">Revoga todas as conexões e apaga tudo associado a você. Não pode ser desfeito.</span></div>
-            <button type="button" class="btn btn-danger" (click)="confirmAccount.set(true)"><app-icon name="trash" [size]="16" /> Excluir conta</button>
+            <button type="button" class="btn btn-danger" (click)="deletePassword.set(''); confirmAccount.set(true)"><app-icon name="trash" [size]="16" /> Excluir conta</button>
           </div>
         </section>
       }
@@ -144,7 +145,14 @@ export class SettingsPage {
     next: ['', [Validators.required, Validators.minLength(8)]],
   });
 
-  constructor() { this.api.privacyPolicy().subscribe({ next: p => this.policy.set(p) }); }
+  protected readonly policyFailed = signal(false);
+
+  constructor() { this.loadPolicy(); }
+
+  protected loadPolicy(): void {
+    this.policyFailed.set(false);
+    this.api.privacyPolicy().subscribe({ next: p => this.policy.set(p), error: () => this.policyFailed.set(true) });
+  }
 
   protected validity(iso: string | null): string { return validityText(iso); }
   protected eventLabel(t: string): string { return EVENT_LABEL[t] ?? t; }
