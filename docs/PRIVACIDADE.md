@@ -50,6 +50,7 @@ A opção `learn=false` faz uma análise pontual sem alterar o perfil.
 3. Nenhuma sincronização nova é aceita para essa conexão.
 4. Os perfis agregados são apagados; com "apagar dados", contas e alertas também.
 5. Alertas mantidos seguem a retenção e são apagados automaticamente.
+6. A qualquer momento, o usuário pode **apagar** a conexão encerrada, com contas, alertas e histórico do consentimento.
 
 ## Logs
 

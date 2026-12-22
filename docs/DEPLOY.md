@@ -8,10 +8,10 @@ No Supabase com o *Session pooler*, o usuário é `postgres.<id-do-projeto>`.
 
 ## 2. Migrations
 As migrations ficam em `src/Orless.Api/Migrations`. Para gerar uma nova a partir do modelo atual **sem rodar nada na sua máquina**:
-Actions → **Gerar migration (manual)** → *Run workflow* (nome sugerido: `PrivacyByDesign`) → baixe o artefato `migrations` → copie o conteúdo para
+Actions → **Gerar migration (manual)** → *Run workflow* (dê um nome que descreva a mudança) → baixe o artefato `migrations` → copie o conteúdo para
 `src/Orless.Api/Migrations` e faça commit. Com `Database__MigrateOnStartup=true`, a API aplica ao iniciar.
 
-> A migration `PrivacyByDesign` **remove a tabela `transactions`** e cria novas tabelas. Aplique-a com o banco sem dados importantes (ou exporte antes).
+> O repositório tem uma única migration, `InitialCreate`, que cria todas as tabelas em um banco vazio. Se o banco já tiver tabelas de uma versão antiga, ela falha: use um banco novo.
 
 ## 3. Segurança do banco (Supabase)
 Tabelas novas não vêm com RLS. Depois de aplicar a migration, habilite RLS em todas as tabelas do schema `public` (a API conecta com o dono do banco e não é afetada):

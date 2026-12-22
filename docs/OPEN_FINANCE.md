@@ -35,6 +35,8 @@ dos dados e os requisitos de homologação. Por isso **nenhum endpoint, credenci
 
 - **Expiração:** `ConsentExpiresAt` vem do provedor. Conexões vencidas são marcadas como `Expired` na listagem, na sincronização e pelo serviço de retenção.
 - **Revogação:** o provedor é avisado (`RevokeConsentAsync`), a conexão passa a `Revoked`, nenhuma sincronização é aceita, os perfis derivados são apagados e, opcionalmente, também as contas e os alertas.
+- **Exclusão:** uma conexão encerrada pode ser apagada pelo usuário (`DELETE /api/connections/{id}/permanent`).
+- **Reconexão:** só há uma conexão válida por instituição; ao reconectar, as contas mantidas passam para a nova conexão.
 - **Falhas:** cada categoria de falha vira um estado e uma mensagem sem dado sensível; a sincronização não perde dados já analisados.
 - **Sincronização incremental:** busca a partir da marca d'água do perfil (menos 1 dia); transações mais antigas que a marca d'água não são contadas duas vezes, e alertas são deduplicados por impressão digital.
 - **Prevenção de duplicidade:** o ORLESS não guarda transações, então a deduplicação usa a marca d'água (perfil) e a impressão digital (alertas).

@@ -1,51 +1,95 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" alt="Logo do ORLESS" width="88">
+
 # ORLESS
 
-Plataforma independente de **monitoramento inteligente de movimentações financeiras**: identifica transações potencialmente
-suspeitas, analisa o comportamento individual do usuário e apresenta **alertas explicáveis**, sem se tornar um repositório de extratos.
+**Monitoramento inteligente de movimentações financeiras**
 
-> **O ORLESS aponta indícios; nunca afirma que algo é fraude.** "Anomalia" e "suspeita" são classificações do motor;
-> "fraude confirmada" só existe como status informado pelo próprio usuário (por exemplo, depois de o banco confirmar).
-> Projeto acadêmico em evolução, **não pronto para produção** (ver `docs/SEGURANCA.md`).
+Identifica o que foge do seu padrão, explica o motivo e não guarda o seu extrato.
 
-## Estado real do projeto
+[![CI](https://github.com/cauepaixao13-spec/Orless/actions/workflows/ci.yml/badge.svg)](https://github.com/cauepaixao13-spec/Orless/actions/workflows/ci.yml)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
+![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
 
-| Item | Situação |
-|---|---|
-| Motor de risco explicável (10 regras), perfil agregado, importação CSV/OFX | Implementado e testado (77 testes automatizados) |
-| Privacidade por design (sem tabela de transações, arquivos descartados, retenção, exportar/excluir) | Implementado |
-| Camada de provedores de Open Finance (interface, conexões, consentimento, expiração, revogação, falhas) | Implementada |
-| **Integração com Open Finance real** | **Não existe.** Depende de parceria habilitada (`docs/OPEN_FINANCE.md`) |
-| Provedor de demonstração | **Dados simulados**, identificados como tal em toda a interface |
-| MFA, testes de intrusão, notificações, aplicativo móvel | Planejados, não implementados |
+[**Acessar o site**](https://orless-web.vercel.app) · [**API (Swagger)**](https://orless-api.onrender.com/swagger) · [**Manual do usuário**](docs/MANUAL_DO_USUARIO.md) · [**Documentação técnica**](docs/DOCUMENTACAO_TECNICA.md)
+
+<img src="docs/img/painel.png" alt="Tela de visão geral do ORLESS, com contas, saídas, gráfico de atividade e alertas em aberto" width="820">
+
+</div>
+
+> [!IMPORTANT]
+> O ORLESS aponta **indícios** e nunca afirma que algo é fraude: quem confirma é o banco.
+> É um projeto acadêmico, com conexões bancárias **simuladas**, e não está pronto para produção.
+
+## Sumário
+
+- [Funcionalidades](#funcionalidades)
+- [Telas](#telas)
+- [Arquitetura](#arquitetura)
+- [Motor de risco](#motor-de-risco)
+- [Privacidade](#privacidade)
+- [Como executar](#como-executar)
+- [API](#api)
+- [Testes](#testes)
+- [Situação do projeto](#situação-do-projeto)
+- [Documentação](#documentação)
+- [Autor](#autor)
+
+## Funcionalidades
+
+- **Importação de extrato** em CSV ou OFX, analisado em memória e descartado.
+- **Alertas explicáveis**, com pontuação, motivos e orientação do que fazer.
+- **Perfil de comportamento** por conta, que aprende o padrão sem guardar as transações.
+- **Conexões com consentimento**: autorizar, sincronizar, desconectar e apagar (bancos simulados).
+- **Proteção contra duplicidade** de contas, conexões e alertas.
+- **Controle dos dados** pelo usuário: exportar, apagar e excluir a conta.
+
+## Telas
+
+| Importar extrato | Conexões |
+|:---:|:---:|
+| <img src="docs/img/importar.png" alt="Tela de importação de extrato com o resultado da análise" width="400"> | <img src="docs/img/conexoes.png" alt="Tela de conexões financeiras" width="400"> |
+
+Mais telas no [manual do usuário](docs/MANUAL_DO_USUARIO.md).
 
 ## Arquitetura
 
+```mermaid
+flowchart LR
+    W["Angular<br/>Vercel"] -->|HTTPS + JWT| A["API ASP.NET Core<br/>Render"]
+    A --> I["Importação<br/>CSV / OFX"]
+    A --> C["Conexões e<br/>consentimentos"]
+    I --> M["Motor de risco"]
+    C --> M
+    A --> D[("PostgreSQL<br/>Supabase")]
 ```
-Angular (Vercel)  ──HTTPS/JWT──▶  ASP.NET Core 10 (Render)  ──EF Core──▶  PostgreSQL (Supabase)
-                                      │
-            ┌─────────────────────────┼───────────────────────────┐
-            ▼                         ▼                           ▼
-   Importação CSV/OFX         Conexões e consentimentos      Motor de risco
-   (em memória, descartada)   IFinancialProvider ──▶ provedor simulado   (regras + perfil agregado)
-                                      │
-                      Serviço de retenção (alertas e logs vencidos, consentimentos expirados)
+
+A API é um **monólito modular**: uma única aplicação, dividida em módulos com responsabilidades separadas.
+
+<details>
+<summary><b>Estrutura de pastas</b></summary>
+
+```text
+Orless/
+├── src/Orless.Api/      API em ASP.NET Core
+├── web/                 Site em Angular
+├── tests/Orless.Tests/  Testes automatizados
+├── postman/             Coleção de requisições da API
+├── samples/             Extratos fictícios para demonstração
+└── docs/                Documentação e imagens
 ```
 
-- **Monólito modular** (Auth, Importing, Providers, Risk, Services, Controllers, Contracts, Domain, Data).
-- Contas e conexões não podem ser duplicadas: mesma instituição, tipo e 4 últimos dígitos (ou apelido, sem os dígitos) responde 409.
-- O motor recebe o perfil por parâmetro, então pode ser complementado por um modelo estatístico/ML no futuro sem mudar o resto.
-
-## Privacidade (resumo; detalhes em `docs/PRIVACIDADE.md`)
-
-- Não pede nem guarda senha bancária, CVV ou número completo de cartão.
-- **Não existe tabela de transações.** Persistem: perfil agregado (histogramas, contagens, hashes), alertas com metadados mínimos e dados de cadastro.
-- Arquivos CSV/OFX são processados em memória e **descartados** (`fileStored: false`).
-- Retenção: alertas 90 dias (180 se contestados), logs 180 dias, configurável.
-- O usuário exporta seus dados, apaga alertas/perfis, revoga consentimentos e exclui a conta.
+</details>
 
 ## Motor de risco
 
-Cada regra soma pontos (máximo 100); alerta a partir de **40**; **suspeita** a partir de **70**, caso contrário **anomalia**.
+Cada regra soma pontos, até o máximo de 100. A partir de **40** pontos é gerado um alerta de **anomalia**; a partir de **70**, de **suspeita**.
+
+<details>
+<summary><b>Ver as 10 regras</b></summary>
 
 | Regra | Pontos | Ideia |
 |---|---|---|
@@ -60,31 +104,68 @@ Cada regra soma pontos (máximo 100); alerta a partir de **40**; **suspeita** a 
 | Cobrança recorrente diferente | 45 | Assinatura com valor ≥ 30% diferente do habitual |
 | Estabelecimento reconhecido | −40 | O usuário já reconheceu antes (aprendizado) |
 
-Cada alerta mostra a pontuação, a classificação, os fatores com seus pontos, uma explicação em linguagem simples e orientações.
+</details>
 
-## Executando localmente
+**Exemplo:** saque internacional de R$ 2.000 às 3h12 = valor atípico (55) + estabelecimento novo (30) + horário incomum (20) + internacional (15) = 120, limitado a **100: suspeita**.
 
-Pré-requisitos: .NET SDK 10, Node 22 e um PostgreSQL acessível (instalado localmente ou na nuvem).
+## Privacidade
 
+- **Não existe tabela de transações.** Ficam só o cadastro, o perfil agregado, os alertas e os registros de consentimento e de segurança.
+- Nunca pede senha do banco, CVV ou número completo do cartão.
+- Alertas são apagados após 90 dias (180 se contestados ou confirmados).
+
+Detalhes em [Privacidade](docs/PRIVACIDADE.md) e [Segurança](docs/SEGURANCA.md).
+
+## Como executar
+
+**Pré-requisitos:** [.NET SDK 10](https://dotnet.microsoft.com/download), [Node.js 22](https://nodejs.org) e um PostgreSQL acessível.
+
+**1. Clone o projeto**
+
+```bash
+git clone https://github.com/cauepaixao13-spec/Orless.git
+cd Orless
 ```
+
+**2. Configure e inicie a API**
+
+```bash
 cd src/Orless.Api
 dotnet user-secrets init
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=orless;Username=postgres;Password=SUA_SENHA"
 dotnet user-secrets set "Jwt:Key" "<chave-aleatoria-com-32-ou-mais-caracteres>"
-dotnet ef database update      # aplica as migrations
-dotnet run                     # http://localhost:5000/swagger
-
-cd ../../web
-npm install
-npm start                      # http://localhost:4200  (aponte web/public/config.js para a API)
+dotnet tool install --global dotnet-ef
+dotnet ef database update
+dotnet run
 ```
 
-## Variáveis de configuração
+A API abre em `http://localhost:5000/swagger`.
 
-Veja `.env.example`. Principais: `ConnectionStrings__DefaultConnection`, `Jwt__Key` (mín. 32 caracteres), `Cors__Origins__N`,
-`Database__MigrateOnStartup`, `Providers__Demo__Enabled`, `Retention__*`, `Swagger__Enabled`.
+**3. Aponte o site para a API local**
 
-## Endpoints
+Em `web/public/config.js`, troque o endereço por `http://localhost:5000`. Sem isso, o site usa a API publicada. Não envie essa troca para o repositório.
+
+**4. Inicie o site, em outro terminal**
+
+```bash
+cd web
+npm install
+npm start
+```
+
+O site abre em `http://localhost:4200`.
+
+As demais variáveis estão em [`.env.example`](.env.example), e a publicação na nuvem, no [guia de deploy](docs/DEPLOY.md).
+
+> [!TIP]
+> Para testar, importe `samples/extrato_demo.csv`: em uma conta nova, o sistema deve gerar exatamente 7 alertas.
+
+## API
+
+O contrato completo está no [Swagger](https://orless-api.onrender.com/swagger).
+
+<details>
+<summary><b>Ver as rotas</b></summary>
 
 🔒 = exige `Authorization: Bearer <token>`.
 
@@ -101,6 +182,7 @@ Veja `.env.example`. Principais: `ConnectionStrings__DefaultConnection`, `Jwt__K
 | GET/POST 🔒 | `/api/connections` | Lista e cria conexões (consentimento) |
 | POST 🔒 | `/api/connections/{id}/sync` | Sincronização incremental |
 | DELETE 🔒 | `/api/connections/{id}?deleteData=true` | Revoga o consentimento |
+| DELETE 🔒 | `/api/connections/{id}/permanent` | Apaga uma conexão já encerrada, com contas, alertas e histórico |
 | GET 🔒 | `/api/connections/{id}/events` | Histórico do consentimento |
 | GET 🔒 | `/api/alerts` | Alertas (filtros: status, classification, accountId, level) |
 | GET 🔒 | `/api/alerts/{id}`, `/api/alerts/{id}/guidance` | Detalhe com fatores e orientações |
@@ -111,18 +193,45 @@ Veja `.env.example`. Principais: `ConnectionStrings__DefaultConnection`, `Jwt__K
 | DELETE 🔒 | `/api/privacy/account` | Exclui a conta (confirma a senha) |
 | GET | `/api/guidance`, `/health` | Orientações gerais e saúde |
 
+</details>
+
 ## Testes
 
+```bash
+dotnet test
 ```
-dotnet test        # parser CSV/OFX, perfil agregado (inclui teste de privacidade), motor de risco, provedor simulado, extrato demo
-```
-Coleção Postman em `postman/` e extrato fictício em `samples/extrato_demo.csv` (o motor deve encontrar exatamente 7 alertas).
-A CI (`.github/workflows/ci.yml`) compila e testa a API e compila o frontend.
+
+| Tipo | Cobertura | Última execução (22/12/2026) |
+|---|---|---|
+| Automatizados | Leitura de CSV/OFX, perfil, motor de risco, duplicidade e provedor simulado | 77 aprovados |
+| Coleção Postman | 23 requisições do fluxo completo da API, em ambiente local | 37 verificações aprovadas |
+
+A cada envio, o GitHub Actions compila e testa a API e compila o site.
+
+## Situação do projeto
+
+| Item | Situação |
+|---|---|
+| Motor de risco, perfil agregado e importação de extrato | ✅ Implementado |
+| Exportação, exclusão e retenção de dados | ✅ Implementado |
+| Conexões, consentimento e sincronização | 🧪 Com dados simulados |
+| Open Finance com bancos reais | ⏳ Depende de [parceria habilitada](docs/OPEN_FINANCE.md) |
+| Login em duas etapas, notificações e testes de intrusão | ⏳ Planejado |
 
 ## Documentação
 
-`docs/OPEN_FINANCE.md` · `docs/PRIVACIDADE.md` · `docs/SEGURANCA.md` · `docs/DEPLOY.md` · `DOCUMENTACAO_FUNCIONAL.md` · `docs/ROTEIRO_APRESENTACAO.md`
+| Documento | Conteúdo |
+|---|---|
+| [`DOCUMENTACAO_FUNCIONAL.md`](DOCUMENTACAO_FUNCIONAL.md) | Objetivo, regras de negócio e funcionalidades |
+| [`docs/DOCUMENTACAO_TECNICA.md`](docs/DOCUMENTACAO_TECNICA.md) | Arquitetura, banco de dados, fluxos, motor de risco e decisões |
+| [`docs/MANUAL_DO_USUARIO.md`](docs/MANUAL_DO_USUARIO.md) | Como usar cada tela, com imagens |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Publicação na nuvem |
+| [`docs/SEGURANCA.md`](docs/SEGURANCA.md) · [`docs/PRIVACIDADE.md`](docs/PRIVACIDADE.md) | Revisão de segurança e tratamento de dados |
+| [`docs/OPEN_FINANCE.md`](docs/OPEN_FINANCE.md) | Situação do Open Finance e o que falta para usar dados reais |
+| [`docs/ROTEIRO_APRESENTACAO.md`](docs/ROTEIRO_APRESENTACAO.md) | Roteiro da apresentação |
 
 ## Autor
 
-Cue, SENAI Bahia.
+**Cauê Oliveira da Paixão** · [@cauepaixao13-spec](https://github.com/cauepaixao13-spec)
+
+Projeto Final do curso Back End, SENAI Bahia, Salvador, 2026. Docente: João Marcelo Dias.
