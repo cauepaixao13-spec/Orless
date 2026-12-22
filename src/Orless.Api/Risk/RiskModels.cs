@@ -3,7 +3,8 @@ using Orless.Api.Domain;
 namespace Orless.Api.Risk;
 
 /// <summary>Transação normalizada, usada somente em memória. Valor negativo = saída.</summary>
-public record Tx(DateTime OccurredAt, string Description, decimal Amount);
+/// <param name="HasTime">False quando o extrato só informa a data; as regras de horário e de intervalo são ignoradas.</param>
+public record Tx(DateTime OccurredAt, string Description, decimal Amount, bool HasTime = true);
 
 public record RiskReason(string RuleCode, int Points, string Message);
 

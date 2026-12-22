@@ -14,7 +14,7 @@ namespace Orless.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/accounts/{accountId:guid}/import")]
-public class ImportController(AppDbContext db, AnalysisService analysis, AuditService audit) : ControllerBase
+public class ImportController(AppDbContext db, AnalysisService analysis, AuditService audit, TimeProvider clock) : ControllerBase
 {
     /// <summary>
     /// Analisa um extrato CSV ou OFX. O arquivo é lido em memória e DESCARTADO: não é gravado em disco nem no banco, e as
@@ -22,7 +22,7 @@ public class ImportController(AppDbContext db, AnalysisService analysis, AuditSe
     /// </summary>
     [HttpPost]
     [EnableRateLimiting("heavy")]
-    [RequestSizeLimit(StatementReader.MaxBytes)]
+    [RequestSizeLimit(StatementReader.MaxBytes + 64 * 1024)]   // folga para o envelope multipart
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(ImportOutcome), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ImportOutcome), StatusCodes.Status422UnprocessableEntity)]
@@ -50,6 +50,7 @@ public class ImportController(AppDbContext db, AnalysisService analysis, AuditSe
         }
 
         var parsed = StatementReader.Read(file.FileName, content);
+        parsed.RejectFuture(clock.GetUtcNow().UtcDateTime.AddDays(1));
         var errors = parsed.Errors.Take(20).ToList();
         const string discarded = "O arquivo foi processado em memória e descartado; nenhuma transação foi armazenada.";
 
@@ -57,7 +58,7 @@ public class ImportController(AppDbContext db, AnalysisService analysis, AuditSe
             return UnprocessableEntity(new ImportOutcome(0, parsed.Errors.Count, 0, 0, 0, false, 0, false,
                 "Nenhuma linha válida encontrada. " + discarded, errors));
 
-        var batch = parsed.Rows.Select(r => new Tx(r.OccurredAt, r.Description, r.Amount)).ToList();
+        var batch = parsed.ToTransactions();
 
         AnalysisOutcome outcome;
         try

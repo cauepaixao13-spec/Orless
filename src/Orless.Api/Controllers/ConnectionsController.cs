@@ -37,27 +37,27 @@ public class ConnectionsController(AppDbContext db, FinancialProviderRegistry re
     {
         await connections.ExpireDueAsync(ct);
         var userId = User.GetUserId();
-        var items = await Query(userId).OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
-        return Ok(items);
+        return Ok(await Load(userId, null, ct));
     }
 
     /// <summary>Cria a conexão (consentimento) e faz a primeira sincronização. Se o provedor falhar, a conexão é registrada com o motivo.</summary>
     [HttpPost]
     [EnableRateLimiting("heavy")]
     [ProducesResponseType(typeof(ConnectionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(CreateConnectionRequest request, CancellationToken ct)
     {
         var userId = User.GetUserId();
-        var (connection, error) = await connections.CreateAsync(userId, request.ProviderCode, request.InstitutionCode,
+        var (connection, error, errorStatus) = await connections.CreateAsync(userId, request.ProviderCode, request.InstitutionCode,
             request.Permissions ?? [], ct);
 
         if (connection is null)
-            return BadRequest(new ProblemDetails { Title = error, Status = 400 });
+            return StatusCode(errorStatus, new ProblemDetails { Title = error, Status = errorStatus });
 
         if (connection.Status == ConnectionStatus.Active)
             await connections.SyncAsync(connection, ct);
 
-        var response = await Query(userId).FirstAsync(c => c.Id == connection.Id, ct);
+        var response = (await Load(userId, connection.Id, ct)).First();
         return StatusCode(StatusCodes.Status201Created, response);
     }
 
@@ -108,9 +108,28 @@ public class ConnectionsController(AppDbContext db, FinancialProviderRegistry re
         return Ok(events);
     }
 
-    private IQueryable<ConnectionResponse> Query(Guid userId) =>
-        db.Connections.AsNoTracking().Where(c => c.UserId == userId).Select(c => new ConnectionResponse(
+    /// <summary>
+    /// Carrega as conexões em duas consultas simples e monta a resposta em memória. Evita projeção com lista aninhada
+    /// (c.Accounts.Select(...).ToList()) dentro do LINQ, que o EF pode não conseguir traduzir para o SQL.
+    /// </summary>
+    private async Task<List<ConnectionResponse>> Load(Guid userId, Guid? onlyId, CancellationToken ct)
+    {
+        var conns = await db.Connections.AsNoTracking()
+            .Where(c => c.UserId == userId && (onlyId == null || c.Id == onlyId))
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+
+        var ids = conns.Select(c => c.Id).ToList();
+        var accounts = await db.Accounts.AsNoTracking()
+            .Where(a => a.ConnectionId != null && ids.Contains(a.ConnectionId.Value))
+            .ToListAsync(ct);
+
+        return conns.Select(c => new ConnectionResponse(
             c.Id, c.ProviderCode, c.InstitutionName, c.Status, c.IsDemo, c.Permissions, c.ConsentExpiresAt, c.LastSyncAt,
             c.LastSyncStatus, c.LastError, c.CreatedAt, c.RevokedAt,
-            c.Accounts.Select(a => new ConnectionAccount(a.Id, a.Name, a.Type)).ToList()));
+            accounts.Where(a => a.ConnectionId == c.Id)
+                .Select(a => new ConnectionAccount(a.Id, a.Name, a.Type))
+                .ToList()))
+            .ToList();
+    }
 }

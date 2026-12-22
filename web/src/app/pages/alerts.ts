@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { isOffline } from '../core/errors';
@@ -99,14 +99,15 @@ export class AlertsPage {
   protected readonly data = signal<Paged<Alert> | null>(null);
 
   constructor() {
-    effect(() => {
+    effect(onCleanup => {
       const status = this.status(), classification = this.classification(), page = this.page();
       this.reloadTick();
       this.state.set('loading');
-      this.api.alerts({ status, classification, page }).subscribe({
+      const request = untracked(() => this.api.alerts({ status, classification, page }).subscribe({
         next: d => { this.data.set(d); this.state.set('ready'); },
         error: (err: unknown) => this.state.set(isOffline(err) ? 'offline' : 'error'),
-      });
+      }));
+      onCleanup(() => request.unsubscribe()); // descarta a resposta de um filtro que já mudou
     });
   }
 

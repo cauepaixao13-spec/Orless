@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { tap } from 'rxjs';
 import { API_URL } from './config';
@@ -15,10 +15,12 @@ export class AuthService {
   private readonly _session = signal<AuthResponse | null>(this.load());
 
   readonly session = this._session.asReadonly();
-  readonly isLoggedIn = computed(() => {
+
+  /** Método, e não computed: o resultado muda com o relógio, e um computed ficaria em cache após a sessão expirar. */
+  isLoggedIn(): boolean {
     const s = this._session();
     return !!s && new Date(s.expiresAt).getTime() > Date.now();
-  });
+  }
 
   token(): string | null {
     return this.isLoggedIn() ? this._session()!.token : null;

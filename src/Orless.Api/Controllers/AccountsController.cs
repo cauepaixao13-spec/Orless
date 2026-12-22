@@ -6,6 +6,7 @@ using Orless.Api.Contracts;
 using Orless.Api.Data;
 using Orless.Api.Domain;
 using Orless.Api.Risk;
+using Orless.Api.Services;
 
 namespace Orless.Api.Controllers;
 
@@ -43,11 +44,16 @@ public class AccountsController(AppDbContext db) : ControllerBase
     /// <summary>Cadastra uma conta/cartão para importação manual (somente nome, instituição e 4 últimos dígitos).</summary>
     [HttpPost]
     [ProducesResponseType(typeof(AccountResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(CreateAccountRequest request, CancellationToken ct)
     {
         var userId = User.GetUserId();
 
-        if (await db.Accounts.CountAsync(a => a.UserId == userId, ct) >= MaxAccountsPerUser)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.LockUserAsync(userId, ct)) return Unauthorized();
+
+        var existing = await db.Accounts.AsNoTracking().Where(a => a.UserId == userId).ToListAsync(ct);
+        if (existing.Count >= MaxAccountsPerUser)
             return Conflict(new ProblemDetails { Title = $"Limite de {MaxAccountsPerUser} contas atingido.", Status = 409 });
 
         var account = new FinancialAccount
@@ -55,12 +61,16 @@ public class AccountsController(AppDbContext db) : ControllerBase
             UserId = userId,
             Name = request.Name.Trim(),
             InstitutionName = request.InstitutionName.Trim(),
-            Last4 = request.Last4,
+            Last4 = string.IsNullOrWhiteSpace(request.Last4) ? null : request.Last4,
             Type = request.Type
         };
 
+        if (existing.FirstOrDefault(a => AccountIdentity.IsSame(a, account)) is { } duplicate)
+            return Conflict(new ProblemDetails { Title = $"Esta conta já está cadastrada como \"{duplicate.Name}\" ({duplicate.InstitutionName}).", Status = 409 });
+
         db.Accounts.Add(account);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return StatusCode(StatusCodes.Status201Created, Map(account, null, 0));
     }
 

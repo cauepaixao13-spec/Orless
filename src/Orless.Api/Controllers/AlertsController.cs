@@ -26,7 +26,7 @@ public class AlertsController(AppDbContext db, AuditService audit) : ControllerB
         CancellationToken ct = default)
     {
         var userId = User.GetUserId();
-        page = Math.Max(page, 1);
+        page = Math.Clamp(page, 1, 1_000_000);   // o teto evita estouro no cálculo do deslocamento
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var query = db.Alerts.AsNoTracking().Where(a => a.Account.UserId == userId);

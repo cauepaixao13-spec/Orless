@@ -6,11 +6,12 @@ import { errorMessage, isOffline } from '../core/errors';
 import { ACCOUNT_TYPE_LABEL } from '../core/labels';
 import { Account, AccountType, ImportOutcome } from '../core/models';
 import { Icon } from '../shared/icon';
+import { Modal } from '../shared/modal';
 import { StateBlock } from '../shared/state-block';
 
 @Component({
   selector: 'app-import',
-  imports: [ReactiveFormsModule, RouterLink, Icon, StateBlock],
+  imports: [ReactiveFormsModule, RouterLink, Icon, Modal, StateBlock],
   template: `
     <header class="page-head">
       <div><h1>Importar extrato</h1><p class="page-sub">Análise pontual de um arquivo CSV ou OFX. Complementa a conexão financeira, útil para histórico e demonstração.</p></div>
@@ -29,18 +30,21 @@ import { StateBlock } from '../shared/state-block';
           @if (accounts().length) {
             <div class="field">
               <label for="acc">Conta ou cartão</label>
-              <select id="acc" class="select" [value]="accountId()" (change)="accountId.set($any($event.target).value)">
-                @for (a of accounts(); track a.id) { <option [value]="a.id">{{ a.name }} · {{ a.institutionName }}{{ a.isDemo ? ' (simulada)' : '' }}</option> }
+              <select id="acc" class="select" (change)="accountId.set($any($event.target).value)">
+                @for (a of accounts(); track a.id) { <option [value]="a.id" [selected]="a.id === accountId()">{{ a.name }} · {{ a.institutionName }}{{ a.last4 ? ' · final ' + a.last4 : '' }}{{ a.isDemo ? ' (simulada)' : '' }}</option> }
               </select>
             </div>
             @if (selected(); as s) {
               @if (s.profile) { <p class="hint">Perfil atual: {{ s.profile.monitoredDebits }} saídas incorporadas ao perfil agregado.</p> }
+              <button type="button" class="link-sm" (click)="removeTarget.set(s)">Remover esta conta</button>
             }
           } @else {
             <p class="muted">Você ainda não tem conta cadastrada. Crie uma abaixo para importar o arquivo.</p>
           }
 
-          <button type="button" class="link-sm" (click)="newOpen.set(!newOpen())">{{ newOpen() ? 'Cancelar' : '+ Cadastrar nova conta/cartão' }}</button>
+          @if (accountError()) { <div class="banner banner-danger" role="alert"><app-icon name="warning" [size]="18" /><span>{{ accountError() }}</span></div> }
+
+          <button type="button" class="link-sm" (click)="newOpen.set(!newOpen()); accountError.set(null)">{{ newOpen() ? 'Cancelar' : '+ Cadastrar nova conta/cartão' }}</button>
           @if (newOpen()) {
             <form [formGroup]="newForm" (ngSubmit)="createAccount()" class="inline-form" novalidate>
               <div class="field"><label for="n">Apelido</label><input id="n" class="input" formControlName="name" placeholder="Ex.: Cartão principal" /></div>
@@ -96,6 +100,17 @@ import { StateBlock } from '../shared/state-block';
         }
       }
     }
+
+    <app-modal [open]="!!removeTarget()" title="Remover conta" (closed)="removeTarget.set(null)">
+      @if (removeTarget(); as t) {
+        <p>Remover <strong>{{ t.name }} · {{ t.institutionName }}</strong>? O perfil agregado e os alertas desta conta também são apagados. <strong>Não pode ser desfeito.</strong></p>
+        @if (t.connectionId) { <p class="small muted">Esta conta veio de uma conexão e deixará de ser monitorada nela.</p> }
+        <div class="actions-row end">
+          <button type="button" class="btn btn-ghost" (click)="removeTarget.set(null)">Cancelar</button>
+          <button type="button" class="btn btn-danger" [disabled]="removing()" (click)="removeAccount()">Remover</button>
+        </div>
+      }
+    </app-modal>
   `,
 })
 export class ImportPage {
@@ -113,6 +128,9 @@ export class ImportPage {
   protected readonly creating = signal(false);
   protected readonly newOpen = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly accountError = signal<string | null>(null);
+  protected readonly removeTarget = signal<Account | null>(null);
+  protected readonly removing = signal(false);
   protected readonly result = signal<ImportOutcome | null>(null);
 
   protected readonly newForm = this.fb.nonNullable.group({
@@ -139,17 +157,20 @@ export class ImportPage {
   protected sizeText(bytes: number): string { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`; }
 
   protected onFile(e: Event): void {
-    this.file.set((e.target as HTMLInputElement).files?.[0] ?? null);
+    const input = e.target as HTMLInputElement;
+    this.file.set(input.files?.[0] ?? null);
+    input.value = ''; // permite escolher o mesmo arquivo de novo
     this.result.set(null);
     this.error.set(null);
   }
 
   protected createAccount(): void {
+    if (this.creating()) return;
     this.newForm.markAllAsTouched();
-    if (this.newForm.invalid) { this.error.set('Preencha apelido e instituição; os últimos dígitos, se informados, devem ter 4 números.'); return; }
+    if (this.newForm.invalid) { this.accountError.set('Preencha apelido e instituição; os últimos dígitos, se informados, devem ter 4 números.'); return; }
     const v = this.newForm.getRawValue();
     this.creating.set(true);
-    this.error.set(null);
+    this.accountError.set(null);
     this.api.createAccount({ ...v, last4: v.last4 || null }).subscribe({
       next: a => {
         this.creating.set(false);
@@ -158,7 +179,18 @@ export class ImportPage {
         this.accountId.set(a.id);
         this.load();
       },
-      error: (err: unknown) => { this.creating.set(false); this.error.set(errorMessage(err)); },
+      error: (err: unknown) => { this.creating.set(false); this.accountError.set(errorMessage(err)); },
+    });
+  }
+
+  protected removeAccount(): void {
+    const target = this.removeTarget();
+    if (!target) return;
+    this.removing.set(true);
+    this.accountError.set(null);
+    this.api.deleteAccount(target.id).subscribe({
+      next: () => { this.removing.set(false); this.removeTarget.set(null); this.accountId.set(''); this.result.set(null); this.load(); },
+      error: (err: unknown) => { this.removing.set(false); this.removeTarget.set(null); this.accountError.set(errorMessage(err)); },
     });
   }
 

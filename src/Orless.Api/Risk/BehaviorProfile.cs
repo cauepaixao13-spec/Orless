@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Orless.Api.Risk;
 
@@ -46,7 +47,11 @@ public sealed class BehaviorProfile
     /// <summary>Data da transação mais recente já absorvida. Evita contar duas vezes ao reimportar.</summary>
     public DateTime? Watermark { get; set; }
 
-    public decimal NightShare => DebitCount == 0 ? 0m : (decimal)(HourHistogram[0] + HourHistogram[1] + HourHistogram[2] + HourHistogram[3] + HourHistogram[4]) / DebitCount;
+    /// <summary>Saídas com horário conhecido (extratos só com data não entram).</summary>
+    [JsonIgnore]
+    public int TimedDebits => HourHistogram.Sum();
+
+    public decimal NightShare => TimedDebits == 0 ? 0m : (decimal)(HourHistogram[0] + HourHistogram[1] + HourHistogram[2] + HourHistogram[3] + HourHistogram[4]) / TimedDebits;
 
     public decimal InternationalShare => DebitCount == 0 ? 0m : (decimal)InternationalCount / DebitCount;
 
@@ -70,7 +75,7 @@ public sealed class BehaviorProfile
 
             DebitCount++;
             AmountHistogram[BucketOf(amount)]++;
-            HourHistogram[t.OccurredAt.Hour]++;
+            if (t.HasTime) HourHistogram[t.OccurredAt.Hour]++;
             if (MerchantKey.IsInternationalHint(t.Description)) InternationalCount++;
             if (KnownMerchants.Count < MaxKnownMerchants) KnownMerchants.Add(hash);
             UpdateRecurring(Recurring, hash, amount, MaxRecurring, salt);

@@ -11,7 +11,7 @@ suspeitas, analisa o comportamento individual do usuário e apresenta **alertas 
 
 | Item | Situação |
 |---|---|
-| Motor de risco explicável (10 regras), perfil agregado, importação CSV/OFX | Implementado e testado (60 testes automatizados) |
+| Motor de risco explicável (10 regras), perfil agregado, importação CSV/OFX | Implementado e testado (77 testes automatizados) |
 | Privacidade por design (sem tabela de transações, arquivos descartados, retenção, exportar/excluir) | Implementado |
 | Camada de provedores de Open Finance (interface, conexões, consentimento, expiração, revogação, falhas) | Implementada |
 | **Integração com Open Finance real** | **Não existe.** Depende de parceria habilitada (`docs/OPEN_FINANCE.md`) |
@@ -32,6 +32,7 @@ Angular (Vercel)  ──HTTPS/JWT──▶  ASP.NET Core 10 (Render)  ──EF C
 ```
 
 - **Monólito modular** (Auth, Importing, Providers, Risk, Services, Controllers, Contracts, Domain, Data).
+- Contas e conexões não podem ser duplicadas: mesma instituição, tipo e 4 últimos dígitos (ou apelido, sem os dígitos) responde 409.
 - O motor recebe o perfil por parâmetro, então pode ser complementado por um modelo estatístico/ML no futuro sem mudar o resto.
 
 ## Privacidade (resumo; detalhes em `docs/PRIVACIDADE.md`)
