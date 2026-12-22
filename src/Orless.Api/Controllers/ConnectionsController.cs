@@ -94,6 +94,21 @@ public class ConnectionsController(AppDbContext db, FinancialProviderRegistry re
         return NoContent();
     }
 
+    /// <summary>Apaga da lista uma conexão já encerrada, com contas, alertas e histórico. Se ainda estiver ativa, responde 409.</summary>
+    [HttpDelete("{id:guid}/permanent")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeletePermanently(Guid id, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        var connection = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.UserId == userId, ct);
+        if (connection is null) return NotFound();
+
+        return await connections.DeleteAsync(connection, ct)
+            ? NoContent()
+            : Conflict(new ProblemDetails { Title = "Desconecte a instituição antes de apagá-la.", Status = 409 });
+    }
+
     [HttpGet("{id:guid}/events")]
     public async Task<ActionResult<IReadOnlyList<ConsentEventResponse>>> Events(Guid id, CancellationToken ct)
     {

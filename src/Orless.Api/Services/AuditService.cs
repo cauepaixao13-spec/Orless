@@ -45,6 +45,7 @@ public static class AuditEvents
     public const string ConnectionCreated = "CONNECTION_CREATED";
     public const string ConnectionSync = "CONNECTION_SYNC";
     public const string ConnectionRevoked = "CONNECTION_REVOKED";
+    public const string ConnectionDeleted = "CONNECTION_DELETED";
     public const string AlertStatus = "ALERT_STATUS";
     public const string DataExport = "DATA_EXPORT";
     public const string DataDeleted = "DATA_DELETED";

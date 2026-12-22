@@ -201,6 +201,22 @@ public class ConnectionService(
         await audit.WriteAsync(connection.UserId, AuditEvents.ConnectionRevoked, deleteData ? "com exclusão de dados" : "mantendo alertas", ct: ct);
     }
 
+    /// <summary>
+    /// Apaga de vez uma conexão encerrada (revogada, expirada ou que nunca obteve consentimento), com contas, perfis, alertas
+    /// e histórico do consentimento. Devolve false se ela ainda tem consentimento válido: é preciso desconectar antes.
+    /// </summary>
+    public async Task<bool> DeleteAsync(FinancialConnection connection, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var closed = connection.Status is ConnectionStatus.Revoked or ConnectionStatus.Expired
+            || connection.ConsentExpiresAt is null || connection.ConsentExpiresAt <= now;
+        if (!closed) return false;
+
+        await db.Connections.Where(c => c.Id == connection.Id).ExecuteDeleteAsync(ct);   // o banco apaga o restante em cascata
+        await audit.WriteAsync(connection.UserId, AuditEvents.ConnectionDeleted, ct: ct);
+        return true;
+    }
+
     /// <summary>Marca como expiradas as conexões cujo consentimento venceu.</summary>
     public async Task<int> ExpireDueAsync(CancellationToken ct)
     {

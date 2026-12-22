@@ -87,8 +87,10 @@ import { StateBlock } from '../shared/state-block';
                       </button>
                     }
                   }
-                  @if (c.status !== 'Revoked') {
-                    <button type="button" class="btn btn-danger-ghost btn-sm" (click)="askRevoke(c)"><app-icon name="x" [size]="15" /> {{ c.consentExpiresAt ? 'Desconectar' : 'Remover' }}</button>
+                  @if (closed(c)) {
+                    <button type="button" class="btn btn-danger-ghost btn-sm" (click)="deleteTarget.set(c)"><app-icon name="trash" [size]="15" /> Apagar</button>
+                  } @else {
+                    <button type="button" class="btn btn-danger-ghost btn-sm" (click)="askRevoke(c)"><app-icon name="x" [size]="15" /> Desconectar</button>
                   }
                 </div>
               </div>
@@ -137,6 +139,16 @@ import { StateBlock } from '../shared/state-block';
         </div>
       }
     </app-modal>
+
+    <app-modal [open]="!!deleteTarget()" title="Apagar conexão" (closed)="deleteTarget.set(null)">
+      @if (deleteTarget(); as t) {
+        <p>Apagar <strong>{{ t.institutionName }}</strong> da sua lista? As contas, os alertas e o histórico do consentimento desta conexão também são apagados. <strong>Não pode ser desfeito.</strong></p>
+        <div class="actions-row end">
+          <button type="button" class="btn btn-ghost" (click)="deleteTarget.set(null)">Cancelar</button>
+          <button type="button" class="btn btn-danger" [disabled]="deleting()" (click)="confirmDelete()">{{ deleting() ? 'Apagando…' : 'Apagar' }}</button>
+        </div>
+      }
+    </app-modal>
   `,
 })
 export class ConnectionsPage {
@@ -158,6 +170,9 @@ export class ConnectionsPage {
   protected readonly revokeTarget = signal<Connection | null>(null);
   protected readonly deleteData = signal(true);
   protected readonly revoking = signal(false);
+
+  protected readonly deleteTarget = signal<Connection | null>(null);
+  protected readonly deleting = signal(false);
 
   protected readonly openEvents = signal<string | null>(null);
   protected readonly events = signal<Record<string, ConsentEvent[]>>({});
@@ -227,6 +242,24 @@ export class ConnectionsPage {
         this.load();
       },
       error: (err: unknown) => { this.revoking.set(false); this.revokeTarget.set(null); this.notice.set({ ok: false, text: errorMessage(err) }); },
+    });
+  }
+
+  /** Conexão encerrada (ou que nunca chegou a conectar): pode ser apagada da lista. */
+  protected closed(c: Connection): boolean { return c.status === 'Revoked' || c.status === 'Expired' || !c.consentExpiresAt; }
+
+  protected confirmDelete(): void {
+    const c = this.deleteTarget();
+    if (!c) return;
+    this.deleting.set(true);
+    this.api.deleteConnection(c.id).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.deleteTarget.set(null);
+        this.notice.set({ ok: true, text: `${c.institutionName} foi apagada da sua lista.` });
+        this.load();
+      },
+      error: (err: unknown) => { this.deleting.set(false); this.deleteTarget.set(null); this.notice.set({ ok: false, text: errorMessage(err) }); },
     });
   }
 

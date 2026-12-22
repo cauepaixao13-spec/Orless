@@ -36,6 +36,7 @@ export class ApiService {
   revokeConnection(id: string, deleteData: boolean) {
     return this.http.delete<void>(this.url(`/api/connections/${id}`), { params: new HttpParams().set('deleteData', deleteData) });
   }
+  deleteConnection(id: string) { return this.http.delete<void>(this.url(`/api/connections/${id}/permanent`)); }
   connectionEvents(id: string) { return this.http.get<ConsentEvent[]>(this.url(`/api/connections/${id}/events`)); }
 
   // alertas
